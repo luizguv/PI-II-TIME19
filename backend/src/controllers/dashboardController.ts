@@ -1,77 +1,22 @@
-/**
- * Autor: Caio Peccinato
- * Componente: Projeto Integrador II - PUC-Campinas
- * Descrição: Controller da rota GET /dashboard
- *
- * Critérios adotados:
- *   "Em aberto": status diferente de "Concluída" e "Cancelada"
- *   "Críticas em aberto": prioridade "Crítica" e em aberto
- *   "Próximas do prazo": prazo de finalização nos próximos 7 dias e em aberto
+/* Autor original: Caio Peccinato
+ * Consulta Oracle movida da integração original em api.ts.
  */
+import type { Request, Response } from 'express';
+import type { SessionLocals } from '../middleware/session';
+import { connection, rows } from '../data/database';
+import { demandSelect } from '../demand-service';
+import { ADMIN, statuses, priorities, types, today } from '../rules';
 
-import { Request, Response } from "express";
-import { demandas, StatusDemanda, PrioridadeDemanda, TipoDemanda } from "../data/dados";
-
-const DIAS_PROXIMO_PRAZO = 7;
-
-const STATUS_VALIDOS: StatusDemanda[] = ["Aberta", "Em andamento", "Em revisão", "Concluída", "Cancelada"];
-const PRIORIDADES_VALIDAS: PrioridadeDemanda[] = ["Crítica", "Alta", "Média", "Baixa"];
-const TIPOS_VALIDOS: TipoDemanda[] = ["Tarefa", "Defeito", "Melhoria", "Documentação"];
-
-export function getDashboard(req: Request, res: Response) {
-    const hoje = new Date();
-    hoje.setHours(0, 0, 0, 0);
-
-    const prazoLimite = new Date(hoje);
-    prazoLimite.setDate(prazoLimite.getDate() + DIAS_PROXIMO_PRAZO);
-
-    const porStatus = STATUS_VALIDOS.reduce((acc, status) => {
-        acc[status] = demandas.filter((d) => d.status === status).length;
-        return acc;
-    }, {} as Record<StatusDemanda, number>);
-
-    const porPrioridade = PRIORIDADES_VALIDAS.reduce((acc, prioridade) => {
-        acc[prioridade] = demandas.filter((d) => d.prioridade === prioridade).length;
-        return acc;
-    }, {} as Record<PrioridadeDemanda, number>);
-
-    const porTipo = TIPOS_VALIDOS.reduce((acc, tipo) => {
-        acc[tipo] = demandas.filter((d) => d.tipo === tipo).length;
-        return acc;
-    }, {} as Record<TipoDemanda, number>);
-
-    const emAberto = demandas.filter(
-        (d) => d.status !== "Concluída" && d.status !== "Cancelada"
-    );
-
-    const criticasEmAberto = emAberto
-        .filter((d) => d.prioridade === "Crítica")
-        .map(({ id, titulo, status, prioridade, tipo, prazoFinalizacao }) => ({
-            id, titulo, status, prioridade, tipo,
-            prazoFinalizacao: prazoFinalizacao ?? null,
-        }));
-
-    const proximasDoProazo = emAberto
-        .filter((d) => {
-            if (!d.prazoFinalizacao) return false;
-            const prazo = new Date(d.prazoFinalizacao);
-            prazo.setHours(0, 0, 0, 0);
-            return prazo >= hoje && prazo <= prazoLimite;
-        })
-        .map(({ id, titulo, status, prioridade, tipo, prazoFinalizacao }) => ({
-            id, titulo, status, prioridade, tipo, prazoFinalizacao,
-        }));
-
-    return res.status(200).json({
-        totalDemandas: demandas.length,
-        porStatus,
-        porPrioridade,
-        porTipo,
-        criticasEmAberto,
-        proximasDoProazo,
-        criterios: {
-            emAberto: 'Status diferente de "Concluída" e "Cancelada"',
-            proximasDoProazo: `Prazo de finalização nos próximos ${DIAS_PROXIMO_PRAZO} dias e em aberto`,
-        },
-    });
+export async function getDashboard(_req: Request, res: Response<unknown, SessionLocals>) {
+  const {usuario} = res.locals;
+  return connection(async c => {
+    const data = await rows(c, demandSelect + (usuario.perfil === ADMIN ? '' : ' WHERE EXISTS (SELECT 1 FROM projeto_usuarios pu WHERE pu.id_projeto = d.id_projeto AND pu.id_usuario = :usuario)'), usuario.perfil === ADMIN ? {} : {usuario: usuario.id});
+    // A lista de categorias inclui contagens zeradas para os gráficos.
+    const count = (field: string, values: string[]) => Object.fromEntries(values.map(v => [v, data.filter(d => d[field] === v).length]));
+    const open = data.filter(d => !['Concluída','Cancelada'].includes(d.status));
+    const limit = new Date(today() + 'T12:00:00Z'); limit.setUTCDate(limit.getUTCDate() + 7);
+    return res.json({totalDemandas: data.length, porStatus: count('status',statuses), porTipo: count('tipo',types), porPrioridade: count('prioridade',priorities),
+      criticasEmAberto: open.filter(d => d.prioridade === 'Crítica'),
+      proximasDoPrazo: open.filter(d => d.prazoFinalizacao && d.prazoFinalizacao >= today() && d.prazoFinalizacao <= limit.toISOString().slice(0,10))});
+  });
 }

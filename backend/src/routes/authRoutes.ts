@@ -1,8 +1,13 @@
-import { Router } from "express";
-import { login } from "../controllers/authController";
+/* Autor original: Equipe
+ * Integração: Vinicius Zorzetto — RA:24008052
+ */
+import { Router } from 'express';
+import { login, getSession, logout } from '../controllers/authController';
 
-const router = Router();
+export const loginRoutes = Router();
+loginRoutes.post('/login', login);
 
-router.post("/login", login);
-
-export default router;
+// Montadas após a validação do cookie em api.ts.
+export const sessionRoutes = Router();
+sessionRoutes.get('/sessao', getSession);
+sessionRoutes.post('/logout', logout);
