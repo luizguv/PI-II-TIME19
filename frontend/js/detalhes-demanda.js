@@ -176,8 +176,6 @@ async function alterarStatus() {
     return;
   }
 
-  // EXCEÇÃO (não está nas aulas): confirm() pede confirmação antes de cancelar.
-  // Na aula, a confirmação é feita com modal do Bootstrap, que este projeto não usa.
   if (novoStatus === "Cancelada" && !confirm("Deseja realmente cancelar esta demanda?")) {
     return;
   }
@@ -216,7 +214,6 @@ function esconderErro(idElemento) {
 }
 
 // Prazo: a API manda "AAAA-MM-DD" e a tela mostra "DD/MM/AAAA".
-// EXCEÇÃO (não está nas aulas): split separa o texto nos "-".
 function formatarData(texto) {
   if (!texto) {
     return "Sem prazo";
@@ -226,7 +223,6 @@ function formatarData(texto) {
 }
 
 // Criação, atualização, comentários e histórico: a API manda a data em UTC (ex: "2026-11-30T23:15:00Z").
-// EXCEÇÃO (não está nas aulas): new Date(...).toLocaleString converte para o horário de Brasília.
 function formatarDataHora(texto) {
   if (!texto) {
     return "-";

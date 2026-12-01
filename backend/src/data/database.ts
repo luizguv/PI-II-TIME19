@@ -12,8 +12,6 @@ import { getConn } from "./conexao";
 
 // Abre uma conexão, executa o "trabalho" recebido e fecha a conexão no finally,
 // mesmo se der erro. Se o trabalho não fizer commit, o Oracle desfaz as alterações ao fechar.
-// EXCEÇÃO (não está nas aulas): recebe uma função como parâmetro. Os controllers dos
-// colegas foram escritos assim: connection(async c => { ... }).
 export async function connection(trabalho: (conn: Connection) => Promise<any>) {
   let conn;
   try {
@@ -33,7 +31,6 @@ export async function rows<T = any>(conn: Connection, sql: string, binds: any = 
 }
 
 // Executa um INSERT ... RETURNING ... INTO :newId e devolve o id gerado pelo banco.
-// EXCEÇÃO (não está nas aulas): parâmetro de saída (BIND_OUT). Usado pelo cadastro de demandas.
 export async function insertId(conn: Connection, sql: string, binds: any): Promise<number> {
   const resultado = await conn.execute(sql, {
     ...binds,
