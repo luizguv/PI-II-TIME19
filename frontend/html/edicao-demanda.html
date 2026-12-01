@@ -12,9 +12,9 @@
     <title>Gestão de Demandas | Edição da Demanda</title>
     <link rel="stylesheet" href="../css/global.css" />
     <link rel="stylesheet" href="../css/edicao-demanda.css" />
-    <script src="../js/edicao-demanda.js" defer></script>
-    <script src="../js/api.js" defer></script>
     <link rel="stylesheet" href="../css/integracao.css">
+    <script src="../js/api.js" defer></script>
+    <script src="../js/edicao-demanda.js" defer></script>
   </head>
   <body>
     <main class="demand-page">
@@ -99,9 +99,6 @@
 
               <select class="input select" id="project" name="project" required>
                 <option value="">Selecione o projeto</option>
-                <option value="1">Portal do Cliente</option>
-                <option value="2">App Mobile</option>
-                <option value="3">API de Integração</option>
               </select>
             </div>
 
@@ -110,11 +107,6 @@
 
               <select class="input select" id="responsible" name="responsible">
                 <option value="">Não atribuído</option>
-                <option value="1">Admin Geral</option>
-                <option value="2">Caio Peccinato</option>
-                <option value="3">Leonardo Alves</option>
-                <option value="4">Luiz Urias</option>
-                <option value="5">Vinicius Matos</option>
               </select>
             </div>
 
@@ -122,11 +114,6 @@
               <label class="label" for="status">Status</label>
 
               <select class="input select" id="status" name="status">
-                <option value="Aberta">Aberta</option>
-                <option value="Em andamento">Em andamento</option>
-                <option value="Em revisão">Em revisão</option>
-                <option value="Concluída">Concluída</option>
-                <option value="Cancelada">Cancelada</option>
               </select>
             </div>
 
@@ -138,7 +125,6 @@
                 type="date"
                 id="deadline"
                 name="deadline"
-                required
               />
 
               <small id="holidayMessage" class="field-hint field-error"></small>
