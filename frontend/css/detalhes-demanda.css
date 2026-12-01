@@ -359,8 +359,9 @@ main {
   opacity: 0.8;
 }
 
-.oculto {
-  display: none;
+/* Elementos escondidos usam o atributo hidden (como na Aula 11) */
+[hidden] {
+  display: none !important;
 }
 
 #erroComentario {
