@@ -1,16 +1,14 @@
 /*
   Autor: Luiz Gustavo Urias Vieira
   Componente: Projeto Integrador II - PUC-Campinas
-  Descrição: Tela de Edição de Demandas (Corrigido)
+  Descrição: Tela de Edição de Demandas integrada à API (sessão, Oracle e regras do servidor)
 */
 
+// Elementos do formulário
 const demandForm = document.getElementById("demandForm");
-const pageTitle = document.getElementById("pageTitle");
-const submitText = document.getElementById("submitText");
-const status = document.getElementById("status");
 const formMessage = document.getElementById("formMessage");
-const deadline = document.getElementById("deadline");
 const holidayMessage = document.getElementById("holidayMessage");
+const submitButton = demandForm.querySelector("button[type=submit]");
 
 const titleInput = document.getElementById("title");
 const descriptionInput = document.getElementById("description");
@@ -18,232 +16,142 @@ const typeInput = document.getElementById("type");
 const priorityInput = document.getElementById("priority");
 const projectInput = document.getElementById("project");
 const responsibleInput = document.getElementById("responsible");
+const statusInput = document.getElementById("status");
+const deadlineInput = document.getElementById("deadline");
 
-const params = new URLSearchParams(window.location.search);
-const demandId = params.get("id");
-let prazoOriginal = "";
+// O ID da demanda vem da URL: edicao-demanda.html?id=5
+const demandId = new URLSearchParams(window.location.search).get("id");
 
-const allowedTypes = [
-    "Tarefa",
-    "Defeito",
-    "Melhoria",
-    "Documentação"
-];
+// Guarda a demanda como veio do banco, para comparar no envio
+let demandaAtual = null;
+// Evita que a resposta de uma consulta antiga de feriado apague a mais nova
+let versaoFeriado = 0;
 
-const allowedPriorities = [
-    "Crítica",
-    "Alta",
-    "Média",
-    "Baixa"
-];
-
-// Corrigido para validar os IDs numéricos em formato String do HTML de Edição
-const allowedProjectIds = ["1", "2", "3"];
-const allowedResponsibleIds = ["1", "2", "3", "4", "5"];
-
-const allowedStatuses = [
-    "Aberta",
-    "Em andamento",
-    "Em revisão",
-    "Concluída",
-    "Cancelada"
-];
-
-pageTitle.textContent = "Editar demanda";
-submitText.textContent = "Salvar alterações";
-document.title = "Gestão de Demandas | Editar Demanda";
-
-function showMessage(message, type) {
-    formMessage.textContent = message;
-    formMessage.className = `form-message active ${type}`;
+// Data de hoje no fuso de São Paulo, no formato AAAA-MM-DD
+function hoje() {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(new Date());
 }
 
-function clearMessage() {
-    formMessage.textContent = "";
-    formMessage.className = "form-message";
+// Preenche um select com uma lista de opções { valor, texto }
+function preencherSelect(select, opcoes) {
+  select.replaceChildren(...opcoes.map(o => new Option(o.texto, o.valor)));
 }
 
-function isValidDate(value) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-        return false;
-    }
-
-    const date = new Date(`${value}T00:00:00`);
-
-    return !Number.isNaN(date.getTime()) &&
-        date.toISOString().slice(0, 10) === value;
+// Aviso de feriado enquanto o usuário escolhe a data (o servidor também bloqueia)
+async function verificarFeriado() {
+  const versao = ++versaoFeriado;
+  const data = deadlineInput.value;
+  holidayMessage.textContent = "";
+  if (!data) return;
+  try {
+    const { feriados } = await PI2.request("/feriados/" + data.slice(0, 4));
+    if (versao !== versaoFeriado) return;
+    const feriado = feriados.find(f => f.date === data);
+    if (feriado) holidayMessage.textContent = `Escolha outra data: ${feriado.name} é feriado nacional.`;
+  } catch (erro) {
+    if (versao === versaoFeriado) holidayMessage.textContent = erro.message;
+  }
 }
 
-function focusField(field, message) {
-    showMessage(message, "error");
-    field.focus();
+// Carrega a demanda, os responsáveis do projeto e os status permitidos para o perfil
+async function carregarTela() {
+  submitButton.disabled = true;
+
+  if (!/^\d+$/.test(demandId || "")) {
+    PI2.message(formMessage, "Demanda inválida. Abra a edição pela tela de detalhes.");
+    return;
+  }
+
+  document.getElementById("cancelarLink").href = "detalhes-demanda.html?id=" + demandId;
+
+  // PI2.ready confirma a sessão; sem login, o api.js leva para a tela de login
+  await PI2.ready;
+  demandaAtual = await PI2.request("/demandas/" + demandId);
+
+  // Quem pode editar é decidido pelo servidor (Membro e demandas encerradas não editam)
+  if (!demandaAtual.permissoes || !demandaAtual.permissoes.podeEditar) {
+    PI2.message(formMessage, "Você não pode editar esta demanda ou ela já está encerrada.");
+    return;
+  }
+
+  // Projeto não muda depois da criação: mostra só o atual, bloqueado
+  preencherSelect(projectInput, [{ valor: demandaAtual.projetoId, texto: demandaAtual.projetoNome }]);
+  projectInput.disabled = true;
+
+  // Responsáveis: só quem participa do projeto da demanda (vem do banco)
+  const { responsaveis } = await PI2.request("/demandas/" + demandId + "/responsaveis");
+  preencherSelect(responsibleInput, [
+    { valor: "", texto: "Não atribuído" },
+    ...responsaveis.map(u => ({ valor: u.id, texto: `${u.nome} (${u.perfil})` }))
+  ]);
+
+  // Status: o atual + as transições que este perfil pode fazer agora
+  preencherSelect(statusInput, [demandaAtual.status, ...demandaAtual.permissoes.transicoesPermitidas]
+    .map(s => ({ valor: s, texto: s })));
+
+  // Coloca os valores atuais nos campos
+  titleInput.value = demandaAtual.titulo;
+  descriptionInput.value = demandaAtual.descricao;
+  typeInput.value = demandaAtual.tipo;
+  priorityInput.value = demandaAtual.prioridade;
+  responsibleInput.value = demandaAtual.responsavelId ? String(demandaAtual.responsavelId) : "";
+  statusInput.value = demandaAtual.status;
+  deadlineInput.value = demandaAtual.prazoFinalizacao || "";
+
+  submitButton.disabled = false;
 }
 
-async function carregarDemanda() {
-    try {
-        const response = await fetch(
-            `http://localhost:3000/api/demandas/${demandId}`
-        );
-
-        const data = await response.json();
-
-        if (!response.ok) {
-            showMessage(
-                data.mensagem || "Não foi possível carregar a demanda.",
-                "error"
-            );
-            return;
-        }
-
-        titleInput.value = data.titulo || "";
-        descriptionInput.value = data.descricao || "";
-        typeInput.value = data.tipo || "";
-        priorityInput.value = data.prioridade || "";
-        projectInput.value = String(data.projetoId ?? "");
-        responsibleInput.value = data.responsavelId
-            ? String(data.responsavelId)
-            : "";
-        status.value = data.status || "Aberta";
-        deadline.value = data.prazoFinalizacao
-            ? data.prazoFinalizacao.slice(0, 10)
-            : "";
-
-        prazoOriginal = deadline.value;
-
-    } catch (error) {
-        console.error("Erro ao carregar demanda:", error);
-        showMessage("Não foi possível conectar ao servidor.", "error");
-    }
-}
-
-const cancelLink = document.getElementById("cancelarLink");
-if (demandId && cancelLink) {
-    cancelLink.href = `detalhes-demanda.html?id=${demandId}`;
-}
-
-if (!demandId || isNaN(Number(demandId))) {
-    showMessage("ID da demanda inválido.", "error");
-} else {
-    carregarDemanda();
-}
-
+// Salvar: valida no navegador e envia PUT /api/demandas/:id
 demandForm.addEventListener("submit", async function (event) {
-    event.preventDefault();
+  event.preventDefault();
+  PI2.message(formMessage, "");
 
-    clearMessage();
-    holidayMessage.textContent = "";
+  const titulo = titleInput.value.trim();
+  const descricao = descriptionInput.value.trim();
+  const prazo = deadlineInput.value || null; // vazio = sem prazo (o prazo é opcional)
 
-    const titulo = titleInput.value.trim();
-    const descricao = descriptionInput.value.trim();
-    const tipo = typeInput.value;
-    const prioridade = priorityInput.value;
-    const projeto = projectInput.value;
-    const responsavel = responsibleInput.value;
-    const prazo = deadline.value;
+  if (titulo.length < 3 || titulo.length > 150) {
+    PI2.message(formMessage, "O título deve ter entre 3 e 150 caracteres.");
+    titleInput.focus();
+    return;
+  }
+  if (descricao.length < 10 || descricao.length > 2000) {
+    PI2.message(formMessage, "A descrição deve ter entre 10 e 2000 caracteres.");
+    descriptionInput.focus();
+    return;
+  }
+  // Só bloqueia data passada se o prazo foi alterado (manter um prazo antigo é permitido)
+  if (prazo && prazo !== demandaAtual.prazoFinalizacao && prazo < hoje()) {
+    PI2.message(formMessage, "O prazo não pode ser uma data passada.");
+    deadlineInput.focus();
+    return;
+  }
 
-    if (!titulo || !descricao || !tipo || !prioridade || !projeto || !prazo) {
-        showMessage("Preencha todos os campos obrigatórios.", "error");
-        return;
-    }
+  // O projeto não vai no envio: ele não pode ser alterado
+  const dados = {
+    titulo: titulo,
+    descricao: descricao,
+    tipo: typeInput.value,
+    prioridade: priorityInput.value,
+    responsavelId: responsibleInput.value ? Number(responsibleInput.value) : null,
+    status: statusInput.value,
+    prazoFinalizacao: prazo
+  };
 
-    if (titulo.length < 3 || titulo.length > 150) {
-        focusField(titleInput, "O título deve ter entre 3 e 150 caracteres.");
-        return;
-    }
-
-    if (descricao.length < 10 || descricao.length > 2000) {
-        focusField(descriptionInput, "A descrição deve ter entre 10 e 2000 caracteres.");
-        return;
-    }
-
-    if (!allowedTypes.includes(tipo)) {
-        focusField(typeInput, "Selecione um tipo de demanda válido.");
-        return;
-    }
-
-    if (!allowedPriorities.includes(prioridade)) {
-        focusField(priorityInput, "Selecione uma prioridade válida.");
-        return;
-    }
-
-    if (!allowedProjectIds.includes(projeto)) {
-        focusField(projectInput, "Selecione um projeto válido.");
-        return;
-    }
-
-    if (responsavel && !allowedResponsibleIds.includes(responsavel)) {
-        focusField(responsibleInput, "Selecione um responsável válido.");
-        return;
-    }
-
-    if (!allowedStatuses.includes(status.value)) {
-        focusField(status, "Selecione um status válido.");
-        return;
-    }
-
-    if (!isValidDate(prazo)) {
-        focusField(deadline, "Informe uma data de prazo válida.");
-        return;
-    }
-
-    const selectedDate = new Date(`${prazo}T00:00:00`);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    if (prazo !== prazoOriginal && selectedDate < today) {
-        focusField(deadline, "O prazo não pode ser uma data passada.");
-        return;
-    }
-
-    const demand = {
-        titulo: titulo,
-        descricao: descricao,
-        tipo: tipo,
-        prioridade: prioridade,
-        projetoId: Number(projeto),
-        responsavelId: responsavel ? Number(responsavel) : null,
-        status: status.value,
-        prazoFinalizacao: prazo
-    };
-
-    try {
-        const response = await fetch(
-            `http://localhost:3000/api/demandas/${demandId}`,
-            {
-                method: "PUT",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify(demand)
-            }
-        );
-
-        let data;
-        try {
-            data = await response.json();
-        } catch {
-            data = {};
-        }
-
-        if (!response.ok) {
-            showMessage(
-                data.mensagem || "Não foi possível atualizar a demanda.",
-                "error"
-            );
-            return;
-        }
-
-        showMessage("Demanda atualizada com sucesso.", "success");
-
-    } catch (error) {
-        console.error("Erro ao atualizar demanda:", error);
-        showMessage("Não foi possível conectar ao servidor.", "error");
-    }
+  submitButton.disabled = true;
+  try {
+    // O servidor valida permissões, transição de status e feriado, e grava o histórico
+    await PI2.request("/demandas/" + demandId, { method: "PUT", body: JSON.stringify(dados) });
+    window.location.assign("detalhes-demanda.html?id=" + demandId);
+  } catch (erro) {
+    PI2.message(formMessage, erro.message);
+  } finally {
+    submitButton.disabled = false;
+  }
 });
 
-demandForm.addEventListener("input", clearMessage);
-demandForm.addEventListener("change", clearMessage);
+// Limpa a mensagem quando o usuário volta a mexer no formulário
+demandForm.addEventListener("input", () => PI2.message(formMessage, ""));
+deadlineInput.addEventListener("change", verificarFeriado);
 
-deadline.addEventListener("change", function () {
-    holidayMessage.textContent = "";
-});
+carregarTela().catch(erro => PI2.message(formMessage, erro.message));
