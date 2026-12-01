@@ -81,3 +81,26 @@ BEGIN
   RAISE_APPLICATION_ERROR(-20002, 'Use cancelamento; demandas não podem ser excluídas.');
 END;
 /
+-- Trigger que protege o ciclo de vida da demanda direto no banco.
+-- A API já valida essas regras; o trigger garante que nem um UPDATE feito à mão quebre o fluxo.
+CREATE OR REPLACE TRIGGER trg_demandas_regras_ciclo
+BEFORE UPDATE ON demandas
+FOR EACH ROW
+BEGIN
+  -- Só confere quando o status realmente mudou
+  IF :OLD.status <> :NEW.status THEN
+    -- Concluída e Cancelada são estados finais
+    IF :OLD.status IN ('Concluída', 'Cancelada') THEN
+      RAISE_APPLICATION_ERROR(-20004, 'Demandas concluídas ou canceladas não podem mudar de status.');
+    END IF;
+    -- Nenhuma demanda volta para Aberta
+    IF :NEW.status = 'Aberta' THEN
+      RAISE_APPLICATION_ERROR(-20005, 'Uma demanda não pode voltar para Aberta.');
+    END IF;
+    -- Só pode concluir quem passou pela revisão
+    IF :NEW.status = 'Concluída' AND :OLD.status <> 'Em Revisão' THEN
+      RAISE_APPLICATION_ERROR(-20006, 'Para ser concluída, a demanda precisa estar Em Revisão.');
+    END IF;
+  END IF;
+END;
+/
