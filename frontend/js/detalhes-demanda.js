@@ -33,17 +33,6 @@ const botaoAtualizarStatus = document.getElementById("botaoAtualizarStatus");
 const erroStatus = document.getElementById("erroStatus");
 
 const editarDemanda = document.getElementById("editarDemanda");
-const campoFormEdicao = document.getElementById("secao-formulario-edicao-demanda");
-const formEdicao = document.getElementById("formEditarDemanda");
-const campoTitulo = document.getElementById("tituloEdicao");
-const campoDescricao = document.getElementById("descricaoEdicao");
-const campoClassificacao = document.getElementById("classificacao");
-const campoPrioridade = document.getElementById("prioridade");
-const campoResponsavel = document.getElementById("responsavelEdicao");
-const campoPrazo = document.getElementById("prazoEdicao");
-const cancelarEdicao = document.getElementById("cancelarEdicao");
-const salvarEdicao = document.getElementById("salvarEdicao");
-const erroEdicao = document.getElementById("erroEdicao");
 
 const formComentario = document.getElementById("formComentarios");
 const comentario = document.getElementById("comentario");
@@ -86,16 +75,8 @@ function formatarData(iso) {
 }
 
 // Converte "AAAA-MM-DDTHH:MM:SS" para "DD/MM/AAAA HH:MM"
-function formatarDataHora(iso) { return PI2.date(iso);
-}
-
-// Retorna a data de hoje no formato "AAAA-MM-DD"
-function obterDataDeHoje() {
-  const hoje = new Date();
-  const ano = hoje.getFullYear();
-  const mes = String(hoje.getMonth() + 1).padStart(2, "0");
-  const dia = String(hoje.getDate()).padStart(2, "0");
-  return ano + "-" + mes + "-" + dia;
+function formatarDataHora(iso) { 
+  return PI2.date(iso);
 }
 
 function mostrarDemandaNaTela(demanda) {
