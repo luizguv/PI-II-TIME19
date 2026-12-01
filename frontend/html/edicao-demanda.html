@@ -12,7 +12,8 @@
     <title>Gestão de Demandas | Edição da Demanda</title>
     <link rel="stylesheet" href="../css/global.css" />
     <link rel="stylesheet" href="../css/edicao-demanda.css" />
-    <link rel="stylesheet" href="../css/integracao.css">
+    <link rel="stylesheet" href="../css/integracao.css" />
+    <!-- api.js: funções comuns; edicao-demanda.js: lógica dessa tela -->
     <script src="../js/api.js" defer></script>
     <script src="../js/edicao-demanda.js" defer></script>
   </head>
@@ -27,6 +28,7 @@
       </header>
 
       <section class="demand-card">
+        <!-- novalidate: a validação é feita pelo JavaScript -->
         <form id="demandForm" novalidate>
           <div class="form-section">
             <h2>Informações da demanda</h2>
@@ -94,6 +96,7 @@
               </select>
             </div>
 
+            <!-- JS preenche com o projeto atual e bloqueia a troca -->
             <div class="form-group">
               <label class="label" for="project">Projeto</label>
 
@@ -102,6 +105,7 @@
               </select>
             </div>
 
+            <!-- Responsável: opções vindas da API (só quem participa do projeto) -->
             <div class="form-group">
               <label class="label" for="responsible">Responsável</label>
 
@@ -110,27 +114,24 @@
               </select>
             </div>
 
+            <!-- JS mostra só as opções permitidas para o perfil -->
             <div class="form-group" id="statusGroup">
               <label class="label" for="status">Status</label>
 
-              <select class="input select" id="status" name="status">
-              </select>
+              <select class="input select" id="status" name="status"></select>
             </div>
 
             <div class="form-group">
               <label class="label" for="deadline"> Prazo de finalização </label>
 
-              <input
-                class="input"
-                type="date"
-                id="deadline"
-                name="deadline"
-              />
+              <input class="input" type="date" id="deadline" name="deadline" />
 
+              <!-- Aviso de feriado preenchido pelo JS -->
               <small id="holidayMessage" class="field-hint field-error"></small>
             </div>
           </div>
 
+          <!-- Mensagens de erro ou sucesso preenchidas pelo JS -->
           <div
             id="formMessage"
             class="form-message"
@@ -139,7 +140,12 @@
           ></div>
 
           <footer class="form-actions">
-            <a href="detalhes-demanda.html" class="btn btn-secondary" id="cancelarLink">
+            <!-- O JS acrescenta o id da demanda neste link -->
+            <a
+              href="detalhes-demanda.html"
+              class="btn btn-secondary"
+              id="cancelarLink"
+            >
               Cancelar
             </a>
 
