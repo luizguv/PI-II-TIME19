@@ -1,335 +1,237 @@
 /*
   Autor: João Pedro Silveira de Souza
   Componente: Projeto Integrador II - PUC-Campinas
-  Descrição: JavaScript da tela de Detalhes de Demanda (validações + integração com a API)
+  Arquivo: detalhes-demanda.js
+  Responsabilidade: controlar a página detalhes-demanda.html.
+
+  Funções principais:
+  - carregar a demanda, os comentários e o histórico
+  - mostrar os dados na tela
+  - enviar comentário
+  - alterar o status (incluindo cancelar)
+
+  As chamadas à API ficam em detalhes-api.js.
 */
 
-const URL_API = "/api";
+// Id da demanda que veio na URL (ex: detalhes-demanda.html?id=5)
+let idDemanda = null;
 
-// Pega o id da demanda selecionada na listagem (ex: detalhes-demanda.html?id=1).
-const parametrosUrl = new URLSearchParams(window.location.search);
-const idDemanda = parametrosUrl.get("id");
+async function iniciarTela() {
+  const parametros = new URLSearchParams(window.location.search);
+  idDemanda = parametros.get("id");
 
+  document.getElementById("formComentarios").addEventListener("submit", enviarComentario);
+  document.getElementById("comentario").addEventListener("input", atualizarContador);
+  document.getElementById("botaoAtualizarStatus").addEventListener("click", alterarStatus);
 
-// Elementos da tela
-const erroGeral = document.getElementById("erroGeral");
-const mensagemSucesso = document.getElementById("mensagemSucesso");
-const conteudoDemanda = document.getElementById("conteudoDemanda");
-
-const tituloDemanda = document.getElementById("tituloDemanda");
-const valorClassificacao = document.getElementById("valorClassificacao");
-const valorPrioridade = document.getElementById("valorPrioridade");
-const valorStatus = document.getElementById("valorStatus");
-const valorDescricao = document.getElementById("valorDescricao");
-const valorProjeto = document.getElementById("valorProjeto");
-const valorResponsavel = document.getElementById("valorResponsavel");
-const valorCriadoEm = document.getElementById("valorCriadoEm");
-const valorPrazo = document.getElementById("valorPrazo");
-const valorAtualizacao = document.getElementById("valorAtualizacao");
-
-const secaoStatus = document.getElementById("secaoStatus");
-const campoNovoStatus = document.getElementById("novoStatus");
-const botaoAtualizarStatus = document.getElementById("botaoAtualizarStatus");
-const erroStatus = document.getElementById("erroStatus");
-
-const editarDemanda = document.getElementById("editarDemanda");
-
-const formComentario = document.getElementById("formComentarios");
-const comentario = document.getElementById("comentario");
-const contador = document.getElementById("contador");
-const erroComentario = document.getElementById("erroComentario");
-const botaoComentario = document.getElementById("botaoComentario");
-const listaComentarios = document.getElementById("listaComentarios");
-
-const listaHistorico = document.getElementById("listaHistorico");
-
-// Guarda os dados atuais da demanda carregada
-let demandaAtual = null;
-
-function mostrarErro(elemento, texto) {
-  elemento.innerText = texto;
-  elemento.classList.remove("oculto");
-}
-
-function limparErro(elemento) {
-  elemento.innerText = "";
-  elemento.classList.add("oculto");
-}
-
-function mostrarSucesso(texto) {
-  mensagemSucesso.innerText = texto;
-  mensagemSucesso.classList.remove("oculto");
-
-  setTimeout(function () {
-    mensagemSucesso.classList.add("oculto");
-  }, 4000);
-}
-
-// Converte "AAAA-MM-DD" para "DD/MM/AAAA"
-function formatarData(iso) {
-  if (!iso) {
-    return "Sem prazo";
-  }
-  const partes = iso.split("-");
-  return partes[2] + "/" + partes[1] + "/" + partes[0];
-}
-
-// Converte "AAAA-MM-DDTHH:MM:SS" para "DD/MM/AAAA HH:MM"
-function formatarDataHora(iso) { 
-  return PI2.date(iso);
-}
-
-function mostrarDemandaNaTela(demanda) {
-  demandaAtual = demanda;
-
-  tituloDemanda.innerText = "Demanda #" + demanda.id + " - " + demanda.titulo;
-  valorClassificacao.innerText = demanda.tipo;
-  valorPrioridade.innerText = demanda.prioridade;
-  valorStatus.innerText = demanda.status;
-  valorDescricao.innerText = demanda.descricao;
-  valorProjeto.innerText = demanda.projetoNome;
-  valorResponsavel.innerText = demanda.responsavelNome || "Sem responsável";
-  valorCriadoEm.innerText = formatarDataHora(demanda.dataCriacao);
-  valorPrazo.innerText = formatarData(demanda.prazoFinalizacao);
-  valorAtualizacao.innerText = formatarDataHora(demanda.dataUltimaAtualizacao);
-
-  // O botão leva para a tela de edição, só para quem tem permissão
-  if (demanda.permissoes && demanda.permissoes.podeEditar) {
-    editarDemanda.href = "edicao-demanda.html?id=" + demanda.id;
-    editarDemanda.classList.remove("oculto");
-  } else {
-    editarDemanda.classList.add("oculto");
+  if (!idDemanda || !Number(idDemanda)) {
+    exibirErro("erroGeral", "Selecione uma demanda na listagem.");
+    return;
   }
 
-  // Preenche o select de mudança de status
-  campoNovoStatus.innerHTML = "";
-  limparErro(erroStatus);
+  try {
+    const demanda = await buscarDemandaApi(idDemanda);
+    mostrarDemanda(demanda);
+    document.getElementById("conteudoDemanda").hidden = false;
+  } catch (erro) {
+    // Ex.: "Demanda não encontrada." ou "Você não tem acesso a esta demanda."
+    exibirErro("erroGeral", erro.message);
+    return;
+  }
 
-  const opcoesStatus = demanda.permissoes ? demanda.permissoes.transicoesPermitidas : [];
+  await carregarComentarios();
+  await carregarHistorico();
+}
 
-  if (opcoesStatus.length === 0) {
-    secaoStatus.classList.add("oculto");
-  } else {
-    for (let i = 0; i < opcoesStatus.length; i++) {
-      const statusOpcao = opcoesStatus[i];
-      const option = document.createElement("option");
-      option.value = statusOpcao;
-      option.innerText = statusOpcao === "Cancelada" ? "Cancelar demanda" : statusOpcao;
-      campoNovoStatus.appendChild(option);
+// ---------------------------------------------------------------------------
+// Mostrar os dados
+// ---------------------------------------------------------------------------
+
+function mostrarDemanda(demanda) {
+  document.getElementById("tituloDemanda").textContent = `Demanda #${demanda.id} - ${demanda.titulo}`;
+  document.getElementById("valorClassificacao").textContent = demanda.tipo;
+  document.getElementById("valorPrioridade").textContent = demanda.prioridade;
+  document.getElementById("valorStatus").textContent = demanda.status;
+  document.getElementById("valorDescricao").textContent = demanda.descricao;
+  document.getElementById("valorProjeto").textContent = demanda.projetoNome;
+  document.getElementById("valorResponsavel").textContent = demanda.responsavelNome || "Sem responsável";
+  document.getElementById("valorCriadoEm").textContent = formatarDataHora(demanda.dataCriacao);
+  document.getElementById("valorPrazo").textContent = formatarData(demanda.prazoFinalizacao);
+  document.getElementById("valorAtualizacao").textContent = formatarDataHora(demanda.dataUltimaAtualizacao);
+
+  // O botão Editar só aparece para quem pode editar (a API informa em permissoes)
+  const botaoEditar = document.getElementById("editarDemanda");
+  botaoEditar.href = `edicao-demanda.html?id=${demanda.id}`;
+  botaoEditar.hidden = !demanda.permissoes.podeEditar;
+
+  // O select de status recebe só as opções que este usuário pode escolher
+  const select = document.getElementById("novoStatus");
+  const opcoes = demanda.permissoes.transicoesPermitidas;
+  select.innerHTML = "";
+
+  opcoes.forEach((status) => {
+    let texto = status;
+    if (status === "Cancelada") {
+      texto = "Cancelar demanda";
     }
-    secaoStatus.classList.remove("oculto");
-  }
+    select.innerHTML += `<option value="${escaparHtml(status)}">${escaparHtml(texto)}</option>`;
+  });
+
+  document.getElementById("secaoStatus").hidden = opcoes.length === 0;
+  esconderErro("erroStatus");
 }
 
 async function carregarComentarios() {
+  const lista = document.getElementById("listaComentarios");
+
   try {
-    const resposta = await apiFetch(URL_API + "/demandas/" + idDemanda + "/comentarios", {
-      headers: { }
-    });
-    const dados = await resposta.json();
-
-    listaComentarios.innerHTML = "";
-
-    if (!resposta.ok) {
-      const pErro = document.createElement("p");
-      pErro.innerText = dados.mensagem || "Erro ao carregar comentários.";
-      listaComentarios.appendChild(pErro);
-      return;
-    }
+    const dados = await listarComentariosApi(idDemanda);
+    lista.innerHTML = "";
 
     if (dados.comentarios.length === 0) {
-      const pVazio = document.createElement("p");
-      pVazio.innerText = "Nenhum comentário ainda.";
-      listaComentarios.appendChild(pVazio);
+      lista.innerHTML = "<p>Nenhum comentário ainda.</p>";
       return;
     }
 
-    for (let i = 0; i < dados.comentarios.length; i++) {
-      const c = dados.comentarios[i];
-
-      const item = document.createElement("div");
-      item.className = "comentario-item";
-
-      const autor = document.createElement("p");
-      autor.className = "comentario-autor";
-      autor.innerText = c.usuarioNome;
-
-      const data = document.createElement("span");
-      data.className = "comentario-data";
-      data.innerText = formatarDataHora(c.dataCriacao);
-      autor.appendChild(data);
-
-      const texto = document.createElement("p");
-      texto.className = "comentario-texto";
-      texto.innerText = c.texto;
-
-      item.appendChild(autor);
-      item.appendChild(texto);
-      listaComentarios.appendChild(item);
-    }
+    dados.comentarios.forEach((comentario) => {
+      lista.innerHTML += `
+        <div class="comentario-item">
+          <p class="comentario-autor">
+            ${escaparHtml(comentario.usuarioNome)}
+            <span class="comentario-data">${escaparHtml(formatarDataHora(comentario.dataCriacao))}</span>
+          </p>
+          <p class="comentario-texto">${escaparHtml(comentario.texto)}</p>
+        </div>
+      `;
+    });
   } catch (erro) {
-    listaComentarios.innerHTML = "<p>Não foi possível carregar os comentários.</p>";
+    lista.innerHTML = `<p>Não foi possível carregar os comentários: ${escaparHtml(erro.message)}</p>`;
   }
 }
 
 async function carregarHistorico() {
+  const lista = document.getElementById("listaHistorico");
+
   try {
-    const resposta = await apiFetch(URL_API + "/demandas/" + idDemanda + "/historico", {
-      headers: { }
+    const dados = await listarHistoricoApi(idDemanda);
+    lista.innerHTML = "";
+
+    dados.historico.forEach((item) => {
+      lista.innerHTML += `
+        <p>${escaparHtml(formatarDataHora(item.dataAlteracao))} - ${escaparHtml(item.descricao || item.campo)}</p>
+      `;
     });
-    const dados = await resposta.json();
-
-    listaHistorico.innerHTML = "";
-
-    if (resposta.ok && dados.historico) {
-      for (let i = 0; i < dados.historico.length; i++) {
-        const h = dados.historico[i];
-        const p = document.createElement("p");
-        p.innerText = formatarDataHora(h.dataAlteracao) + " - " + h.usuarioNome + " - " + h.descricao;
-        listaHistorico.appendChild(p);
-      }
-    }
-
-    if (demandaAtual) {
-      const pCriacao = document.createElement("p");
-      pCriacao.innerText = formatarDataHora(demandaAtual.dataCriacao) + " - Demanda criada.";
-      listaHistorico.appendChild(pCriacao);
-    }
   } catch (erro) {
-    listaHistorico.innerHTML = "<p>Não foi possível carregar o histórico.</p>";
+    lista.innerHTML = `<p>Não foi possível carregar o histórico: ${escaparHtml(erro.message)}</p>`;
   }
 }
 
-// Compatibilidade com a sessão do login, sem confiar em usuarioId da URL.
-async function apiFetch(url, options = {}) {
-  await PI2.ready;
-  return fetch(url,{...options,credentials:"same-origin",signal:AbortSignal.timeout(25000)});
+// ---------------------------------------------------------------------------
+// Ações do usuário
+// ---------------------------------------------------------------------------
+
+function atualizarContador() {
+  const tamanho = document.getElementById("comentario").value.length;
+  document.getElementById("contador").textContent = `${tamanho}/300`;
 }
 
-async function iniciarTela() {
-  if (!/^\d+$/.test(idDemanda || "")) { mostrarErro(erroGeral,"Selecione uma demanda na listagem."); return; }
-  limparErro(erroGeral);
+async function enviarComentario(evento) {
+  evento.preventDefault();
+  esconderErro("erroComentario");
 
-  try {
-    const resposta = await apiFetch(URL_API + "/demandas/" + idDemanda, {
-      headers: { }
-    });
-    const dados = await resposta.json();
+  const campo = document.getElementById("comentario");
+  const botao = document.getElementById("botaoComentario");
+  const texto = campo.value.trim();
 
-    if (!resposta.ok) {
-      mostrarErro(erroGeral, dados.mensagem || "Erro ao carregar a demanda.");
-      return;
-    }
-
-    mostrarDemandaNaTela(dados);
-    conteudoDemanda.classList.remove("oculto");
-
-    await carregarComentarios();
-    await carregarHistorico();
-  } catch (erro) {
-    mostrarErro(
-      erroGeral,
-      "Não foi possível conectar ao servidor. Verifique se o backend está rodando."
-    );
+  if (!texto) {
+    exibirErro("erroComentario", "ERRO! Digite um comentário antes de enviar.");
+    return;
   }
-}
-
-comentario.addEventListener("input", function somarCaractere() {
-  const tamanho = comentario.value.length;
-  contador.innerText = tamanho + "/300";
-});
-
-// Publicar envia o comentário e recarrega a lista.
-formComentario.addEventListener("submit", async function validador(event) {
-  event.preventDefault();
-  limparErro(erroComentario);
-
-  const texto = comentario.value.trim();
-  const tamanho = comentario.value.length;
-
-  if (texto === "") {
-    mostrarErro(erroComentario, "ERRO! Digite um comentário antes de enviar.");
+  if (texto.length > 300) {
+    exibirErro("erroComentario", "ERRO! O comentário não pode ter mais que 300 caracteres.");
     return;
   }
 
-  if (tamanho > 300) {
-    mostrarErro(erroComentario, "ERRO! O comentário não pode ter mais que 300 caracteres.");
-    return;
-  }
-
-  botaoComentario.disabled = true;
-
+  botao.disabled = true;
   try {
-    const resposta = await apiFetch(URL_API + "/demandas/" + idDemanda + "/comentarios", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ texto: texto })
-    });
-
-    const dados = await resposta.json();
-
-    if (!resposta.ok) {
-      mostrarErro(erroComentario, "ERRO! " + (dados.mensagem || "Falha ao salvar comentário."));
-      return;
-    }
-
-    comentario.value = "";
-    contador.innerText = "0/300";
+    await cadastrarComentarioApi(idDemanda, texto);
+    campo.value = "";
+    atualizarContador();
     await carregarComentarios();
   } catch (erro) {
-    mostrarErro(erroComentario, "ERRO! Não foi possível conectar ao servidor.");
+    exibirErro("erroComentario", `ERRO! ${erro.message}`);
   } finally {
-    botaoComentario.disabled = false;
+    botao.disabled = false;
   }
-});
+}
 
-// Alterar status usa PATCH; cancelar pede confirmação antes do envio.
-botaoAtualizarStatus.addEventListener("click", async function () {
-  limparErro(erroStatus);
+async function alterarStatus() {
+  esconderErro("erroStatus");
 
-  const novoStatus = campoNovoStatus.value;
+  const novoStatus = document.getElementById("novoStatus").value;
+  const botao = document.getElementById("botaoAtualizarStatus");
 
-  if (novoStatus === "") {
-    mostrarErro(erroStatus, "ERRO! Escolha o novo status.");
+  if (!novoStatus) {
+    exibirErro("erroStatus", "ERRO! Escolha o novo status.");
     return;
   }
 
-  if (novoStatus === "Cancelada") {
-    const confirmou = confirm("Deseja realmente cancelar esta demanda?");
-    if (!confirmou) {
-      return;
-    }
+  // EXCEÇÃO (não está nas aulas): confirm() pede confirmação antes de cancelar.
+  // Na aula, a confirmação é feita com modal do Bootstrap, que este projeto não usa.
+  if (novoStatus === "Cancelada" && !confirm("Deseja realmente cancelar esta demanda?")) {
+    return;
   }
 
-  botaoAtualizarStatus.disabled = true;
-
+  botao.disabled = true;
   try {
-    const resposta = await apiFetch(URL_API + "/demandas/" + idDemanda + "/status", {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ status: novoStatus })
-    });
+    const dados = await alterarStatusApi(idDemanda, novoStatus);
+    mostrarDemanda(dados.demanda);
 
-    const dados = await resposta.json();
+    const sucesso = document.getElementById("mensagemSucesso");
+    sucesso.textContent = dados.mensagem;
+    sucesso.hidden = false;
 
-    if (!resposta.ok) {
-      mostrarErro(erroStatus, "ERRO! " + (dados.mensagem || "Não foi possível alterar o status."));
-      return;
-    }
-
-    mostrarDemandaNaTela(dados.demanda);
-    mostrarSucesso(dados.mensagem);
     await carregarHistorico();
   } catch (erro) {
-    mostrarErro(erroStatus, "ERRO! Falha de conexão com o servidor.");
+    exibirErro("erroStatus", `ERRO! ${erro.message}`);
   } finally {
-    botaoAtualizarStatus.disabled = false;
+    botao.disabled = false;
   }
-});
+}
 
-// Inicializa a página carregando a demanda
-iniciarTela();
+// ---------------------------------------------------------------------------
+// Mensagens e datas
+// ---------------------------------------------------------------------------
+
+function exibirErro(idElemento, mensagem) {
+  const elemento = document.getElementById(idElemento);
+  elemento.textContent = mensagem;
+  elemento.hidden = false;
+}
+
+function esconderErro(idElemento) {
+  const elemento = document.getElementById(idElemento);
+  elemento.textContent = "";
+  elemento.hidden = true;
+}
+
+// Prazo: a API manda "AAAA-MM-DD" e a tela mostra "DD/MM/AAAA".
+// EXCEÇÃO (não está nas aulas): split separa o texto nos "-".
+function formatarData(texto) {
+  if (!texto) {
+    return "Sem prazo";
+  }
+  const partes = texto.split("-");
+  return `${partes[2]}/${partes[1]}/${partes[0]}`;
+}
+
+// Criação, atualização, comentários e histórico: a API manda a data em UTC (ex: "2026-11-30T23:15:00Z").
+// EXCEÇÃO (não está nas aulas): new Date(...).toLocaleString converte para o horário de Brasília.
+function formatarDataHora(texto) {
+  if (!texto) {
+    return "-";
+  }
+  return new Date(texto).toLocaleString("pt-BR");
+}
+
+window.addEventListener("DOMContentLoaded", iniciarTela);

@@ -1,261 +1,509 @@
 /*
  * Autor: João Pedro Silveira de Souza
  * Componente: Projeto Integrador II - PUC-Campinas
- * Descrição: Controllers simples da tela de detalhes de demanda.
- * A autenticação preenche res.locals.usuario; regras compartilhadas validam feriados e atualizações.
+ * Descrição: Controllers da tela de Detalhes de Demanda.
+ *            Cada função atende uma rota e segue o padrão da Aula 10:
+ *            let conn → try { getConn, execute, responder } → catch (500) → finally (conn.close).
+ *            O usuário logado vem de res.locals.usuario, preenchido pelo middleware de sessão do grupo.
  */
 
 import { Request, Response } from "express";
-import oracledb from "oracledb";
+import { Connection } from "oracledb";
 import { getConn } from "../data/conexao";
-// Adaptação de sessão e regras compartilhadas: Vinicius Zorzetto — RA:24008052.
-import {updateDemand} from "../demand-service";
+import { demandSelect, checkDeadline, checkResponsible, audit } from "../demand-service";
+import { transitions, User, ADMIN, MEMBER, statuses, types, priorities } from "../rules";
 
-type Perfil = "Administrador" | "Líder de Projeto" | "Membro da Equipe";
-type Status = "Aberta" | "Em andamento" | "Em revisão" | "Concluída" | "Cancelada";
-
-const STATUS: Status[] = ["Aberta", "Em andamento", "Em revisão", "Concluída", "Cancelada"];
-const TIPOS = ["Tarefa", "Defeito", "Melhoria", "Documentação"];
-const PRIORIDADES = ["Crítica", "Alta", "Média", "Baixa"];
-const FORMATO_DATA = `'YYYY-MM-DD"T"HH24:MI:SS'`;
-
-type Usuario = { id: number; nome: string; perfil: Perfil };
-
-function responderErro(res: Response, status: number, mensagem: string) {
-  return res.status(status).json({ mensagem });
+// Formato de cada demanda que volta do SELECT (os nomes vêm dos aliases do demandSelect)
+interface DemandaBanco {
+  id: number;
+  titulo: string;
+  descricao: string;
+  tipo: string;
+  prioridade: string;
+  status: string;
+  projetoId: number;
+  projetoNome: string;
+  responsavelId: number | null;
+  responsavelNome: string | null;
+  dataCriacao: string;
+  dataUltimaAtualizacao: string;
+  prazoFinalizacao: string | null;
 }
 
-function idValido(valor: string) {
-  return /^\d+$/.test(valor) && Number.isSafeInteger(Number(valor)) && Number(valor) > 0;
-}
+// ---------------------------------------------------------------------------
+// Funções auxiliares
+// ---------------------------------------------------------------------------
 
-function usuarioAtual(res: Response): Usuario | null {
-  const usuario = res.locals.usuario as Usuario | undefined;
-  if (!usuario || !usuario.id || !usuario.nome || !usuario.perfil) return null;
-  return usuario;
-}
-
-function normalizarStatus(valor: unknown): Status | null {
-  if (typeof valor !== "string") return null;
-  return STATUS.find((status) => status.toLowerCase() === valor.trim().toLowerCase()) || null;
-}
-
-function statusBanco(status: Status) {
-  if (status === "Em andamento") return "Em Andamento";
-  if (status === "Em revisão") return "Em Revisão";
-  return status;
-}
-
-function statusTela(status: string): Status {
-  if (status === "Em Andamento") return "Em andamento";
-  if (status === "Em Revisão") return "Em revisão";
-  return status as Status;
-}
-
-function transicoes(perfil: Perfil, atual: Status, responsavel: boolean): Status[] {
-  if (atual === "Concluída" || atual === "Cancelada") return [];
-  if (perfil === "Membro da Equipe") {
-    if (!responsavel) return [];
-    if (atual === "Aberta") return ["Em andamento"];
-    if (atual === "Em andamento") return ["Em revisão"];
-    return [];
-  }
-  if (atual === "Aberta") return ["Em andamento", "Cancelada"];
-  if (atual === "Em andamento") return ["Em revisão", "Cancelada"];
-  return ["Em andamento", "Concluída", "Cancelada"];
-}
-
-async function demandaPorId(conn: oracledb.Connection, id: number) {
-  const resultado = await conn.execute<any>(
-    `SELECT d.id_demanda, d.titulo, d.descricao, d.tipo_demanda, d.prioridade, d.status,
-            d.id_projeto, p.nome projeto_nome, d.id_responsavel, u.nome responsavel_nome,
-            TO_CHAR(d.data_criacao, ${FORMATO_DATA}) data_criacao,
-            TO_CHAR(d.data_atualizacao, ${FORMATO_DATA}) data_atualizacao,
-            TO_CHAR(d.prazo_finalizacao, 'YYYY-MM-DD') prazo_finalizacao
-       FROM demandas d
-       JOIN projetos p ON p.id_projeto = d.id_projeto
-       LEFT JOIN usuarios u ON u.id_usuario = d.id_responsavel
-      WHERE d.id_demanda = :id`,
+// Busca uma demanda pelo id. Devolve o objeto ou null se não existir.
+async function buscarDemanda(conn: Connection, id: number) {
+  const result = await conn.execute<DemandaBanco>(
+    demandSelect + ` WHERE d.id_demanda = :id`,
     { id }
   );
-  return resultado.rows?.[0] || null;
+  return result.rows?.[0] ?? null;
 }
 
-async function podeAcessar(conn: oracledb.Connection, usuario: Usuario, projetoId: number) {
-  if (usuario.perfil === "Administrador") return true;
-  const resultado = await conn.execute(
-    `SELECT 1 FROM projeto_usuarios WHERE id_projeto = :projeto AND id_usuario = :usuario`,
+// Administrador acessa todos os projetos; os outros perfis só os projetos em que estão vinculados.
+async function temAcesso(conn: Connection, usuario: User, projetoId: number) {
+  if (usuario.perfil === ADMIN) {
+    return true;
+  }
+  const result = await conn.execute(
+    `SELECT id_usuario AS "id" FROM projeto_usuarios
+      WHERE id_projeto = :projeto AND id_usuario = :usuario`,
     { projeto: projetoId, usuario: usuario.id }
   );
-  return (resultado.rows?.length || 0) > 0;
+  const linhas = result.rows ?? [];
+  return linhas.length > 0;
 }
 
-function respostaDemanda(linha: any, usuario: Usuario) {
-  const status = statusTela(linha.STATUS);
-  const ehResponsavel = linha.ID_RESPONSAVEL === usuario.id;
+// Busca o nome de um usuário (para o histórico mostrar nomes em vez de números)
+async function buscarNomeUsuario(conn: Connection, id: number | null) {
+  if (id === null) {
+    return null;
+  }
+  const result = await conn.execute<{ nome: string }>(
+    `SELECT nome AS "nome" FROM usuarios WHERE id_usuario = :id`,
+    { id }
+  );
+  const usuario = result.rows?.[0];
+  if (!usuario) {
+    return null;
+  }
+  return usuario.nome;
+}
+
+// Acrescenta as permissões do usuário logado na demanda que vai para a tela
+function montarResposta(demanda: DemandaBanco, usuario: User) {
+  const encerrada = demanda.status === "Concluída" || demanda.status === "Cancelada";
+
+  // Membro da Equipe não edita os dados; ninguém edita demanda encerrada
+  const podeEditar = usuario.perfil !== MEMBER && !encerrada;
+
+  // As transições permitidas vêm da regra central do grupo (rules.ts)
+  const transicoesPermitidas = transitions(demanda.status, usuario, demanda.responsavelId);
+
   return {
-    id: linha.ID_DEMANDA,
-    titulo: linha.TITULO,
-    descricao: linha.DESCRICAO,
-    tipo: linha.TIPO_DEMANDA,
-    prioridade: linha.PRIORIDADE,
-    status,
-    projetoId: linha.ID_PROJETO,
-    projetoNome: linha.PROJETO_NOME,
-    responsavelId: linha.ID_RESPONSAVEL,
-    responsavelNome: linha.RESPONSAVEL_NOME,
-    dataCriacao: linha.DATA_CRIACAO + "Z",
-    dataUltimaAtualizacao: linha.DATA_ATUALIZACAO + "Z",
-    prazoFinalizacao: linha.PRAZO_FINALIZACAO,
-    podeEditar: usuario.perfil !== "Membro da Equipe" && status !== "Concluída" && status !== "Cancelada",
-    transicoesPermitidas: transicoes(usuario.perfil, status, ehResponsavel),
+    ...demanda,
+    // A tela de cadastro lê estes dois campos direto; detalhes e edição leem dentro de "permissoes"
+    podeEditar: podeEditar,
+    transicoesPermitidas: transicoesPermitidas,
     permissoes: {
-      podeEditar: usuario.perfil !== "Membro da Equipe" && status !== "Concluída" && status !== "Cancelada",
-      transicoesPermitidas: transicoes(usuario.perfil, status, ehResponsavel)
+      podeEditar: podeEditar,
+      transicoesPermitidas: transicoesPermitidas
     }
   };
 }
 
-async function contexto(req: Request, res: Response) {
-  const usuario = usuarioAtual(res);
-  const idTexto = String(req.params.id);
-  const id = Number(idTexto);
-  if (!usuario) return { erro: [401, "Usuário não autenticado."] as const };
-  if (!idValido(idTexto)) return { erro: [400, "Id da demanda inválido."] as const };
-
-  const conn = await getConn();
-  try {
-  const demanda = await demandaPorId(conn, id);
-  if (!demanda) {
-    await conn.close();
-    return { erro: [404, "Demanda não encontrada."] as const };
+// No banco o status fica "Em Andamento" / "Em Revisão"; na tela, "Em andamento" / "Em revisão"
+function statusParaBanco(status: string) {
+  if (status === "Em andamento") {
+    return "Em Andamento";
   }
-  if (!(await podeAcessar(conn, usuario, demanda.ID_PROJETO))) {
-    await conn.close();
-    return { erro: [403, "Você não tem acesso a esta demanda."] as const };
+  if (status === "Em revisão") {
+    return "Em Revisão";
   }
-  return { conn, id, usuario, demanda };
-  } catch(error) { await conn.close(); throw error; }
+  return status;
 }
 
-// Verifica o vínculo com o projeto antes de devolver detalhes e permissões.
+// ---------------------------------------------------------------------------
+// GET /api/demandas/:id
+// ---------------------------------------------------------------------------
 export async function getDemandaPorId(req: Request, res: Response) {
-  const dados = await contexto(req, res);
-  if (dados.erro) return responderErro(res, dados.erro[0], dados.erro[1]);
+  const id = Number(req.params.id);
+  const usuario: User = res.locals.usuario;
+
+  if (!id || id <= 0) {
+    return res.status(400).json({ mensagem: "Id da demanda inválido." });
+  }
+
+  let conn;
   try {
-    return res.json(respostaDemanda(dados.demanda, dados.usuario));
+    conn = await getConn();
+
+    const demanda = await buscarDemanda(conn, id);
+    if (!demanda) {
+      return res.status(404).json({ mensagem: "Demanda não encontrada." });
+    }
+    if (!(await temAcesso(conn, usuario, demanda.projetoId))) {
+      return res.status(403).json({ mensagem: "Você não tem acesso a esta demanda." });
+    }
+
+    return res.status(200).json(montarResposta(demanda, usuario));
+
   } catch (erro) {
-    return responderErro(res, 500, "Não foi possível buscar a demanda.");
+    console.error(erro);
+    return res.status(500).json({ mensagem: "Erro ao buscar a demanda!" });
   } finally {
-    await dados.conn.close();
+    if (conn) await conn.close();
   }
 }
 
+// ---------------------------------------------------------------------------
+// GET /api/demandas/:id/comentarios (mais recentes primeiro)
+// ---------------------------------------------------------------------------
 export async function listarComentarios(req: Request, res: Response) {
-  const dados = await contexto(req, res);
-  if (dados.erro) return responderErro(res, dados.erro[0], dados.erro[1]);
+  const id = Number(req.params.id);
+  const usuario: User = res.locals.usuario;
+
+  if (!id || id <= 0) {
+    return res.status(400).json({ mensagem: "Id da demanda inválido." });
+  }
+
+  let conn;
   try {
-    const resultado = await dados.conn.execute<any>(
-      `SELECT c.id_comentario, c.id_usuario, c.texto, u.nome usuario_nome,
-              TO_CHAR(c.data_comentario, ${FORMATO_DATA}) data_criacao
-         FROM comentarios c JOIN usuarios u ON u.id_usuario = c.id_usuario
-        WHERE c.id_demanda = :id ORDER BY c.data_comentario DESC`,
-      { id: dados.id }
+    conn = await getConn();
+
+    const demanda = await buscarDemanda(conn, id);
+    if (!demanda) {
+      return res.status(404).json({ mensagem: "Demanda não encontrada." });
+    }
+    if (!(await temAcesso(conn, usuario, demanda.projetoId))) {
+      return res.status(403).json({ mensagem: "Você não tem acesso a esta demanda." });
+    }
+
+    // EXCEÇÃO (SQL fora das aulas): TO_CHAR transforma a data em texto; o 'Z' indica horário UTC
+    const result = await conn.execute(
+      `SELECT c.id_comentario AS "id",
+              c.id_usuario AS "usuarioId",
+              c.texto AS "texto",
+              u.nome AS "usuarioNome",
+              TO_CHAR(c.data_comentario, 'YYYY-MM-DD"T"HH24:MI:SS') || 'Z' AS "dataCriacao"
+         FROM comentarios c
+         JOIN usuarios u ON u.id_usuario = c.id_usuario
+        WHERE c.id_demanda = :id
+        ORDER BY c.data_comentario DESC`,
+      { id }
     );
-    return res.json({ comentarios: (resultado.rows || []).map((linha: any) => ({
-      id: linha.ID_COMENTARIO, usuarioId: linha.ID_USUARIO, texto: linha.TEXTO, usuarioNome: linha.USUARIO_NOME, dataCriacao: linha.DATA_CRIACAO + "Z"
-    })) });
+
+    return res.status(200).json({ comentarios: result.rows ?? [] });
+
   } catch (erro) {
-    return responderErro(res, 500, "Não foi possível listar os comentários.");
+    console.error(erro);
+    return res.status(500).json({ mensagem: "Erro ao listar os comentários!" });
   } finally {
-    await dados.conn.close();
+    if (conn) await conn.close();
   }
 }
 
-// O autor do comentário vem da sessão validada.
+// ---------------------------------------------------------------------------
+// POST /api/demandas/:id/comentarios
+// O autor é sempre o usuário logado (nunca um id enviado pela tela).
+// ---------------------------------------------------------------------------
 export async function criarComentario(req: Request, res: Response) {
-  const dados = await contexto(req, res);
-  if (dados.erro) return responderErro(res, dados.erro[0], dados.erro[1]);
-  const texto = typeof req.body?.texto === "string" ? req.body.texto.trim() : "";
-  if (!texto || texto.length > 300) {
-    await dados.conn.close();
-    return responderErro(res, 400, "O comentário deve ter entre 1 e 300 caracteres.");
+  const id = Number(req.params.id);
+  const usuario: User = res.locals.usuario;
+  const { texto } = req.body ?? {};
+
+  if (!id || id <= 0) {
+    return res.status(400).json({ mensagem: "Id da demanda inválido." });
   }
+  if (typeof texto !== "string" || !texto.trim() || texto.trim().length > 300) {
+    return res.status(400).json({ mensagem: "O comentário deve ter entre 1 e 300 caracteres." });
+  }
+
+  let conn;
   try {
-    await dados.conn.execute(
-      `INSERT INTO comentarios (id_demanda, id_usuario, texto) VALUES (:demanda, :usuario, :texto)`,
-      { demanda: dados.id, usuario: dados.usuario.id, texto }
+    conn = await getConn();
+
+    const demanda = await buscarDemanda(conn, id);
+    if (!demanda) {
+      return res.status(404).json({ mensagem: "Demanda não encontrada." });
+    }
+    if (!(await temAcesso(conn, usuario, demanda.projetoId))) {
+      return res.status(403).json({ mensagem: "Você não tem acesso a esta demanda." });
+    }
+
+    await conn.execute(
+      `INSERT INTO comentarios (id_demanda, id_usuario, texto)
+       VALUES (:demanda, :usuario, :texto)`,
+      { demanda: id, usuario: usuario.id, texto: texto.trim() },
+      { autoCommit: true }
     );
-    await dados.conn.commit();
+
     return res.status(201).json({ mensagem: "Comentário registrado." });
+
   } catch (erro) {
-    await dados.conn.rollback();
-    return responderErro(res, 500, "Não foi possível registrar o comentário.");
+    console.error(erro);
+    return res.status(500).json({ mensagem: "Erro ao registrar o comentário!" });
   } finally {
-    await dados.conn.close();
+    if (conn) await conn.close();
   }
 }
 
-// Consulta mudanças e seus autores, das mais recentes para as mais antigas.
+// ---------------------------------------------------------------------------
+// GET /api/demandas/:id/historico (mais recentes primeiro)
+// ---------------------------------------------------------------------------
 export async function listarHistorico(req: Request, res: Response) {
-  const dados = await contexto(req, res);
-  if (dados.erro) return responderErro(res, dados.erro[0], dados.erro[1]);
+  const id = Number(req.params.id);
+  const usuario: User = res.locals.usuario;
+
+  if (!id || id <= 0) {
+    return res.status(400).json({ mensagem: "Id da demanda inválido." });
+  }
+
+  let conn;
   try {
-    const resultado = await dados.conn.execute<any>(
-      `SELECT h.id_historico, h.campo, h.valor_anterior, h.valor_novo,
-              NVL(h.descricao, h.campo || ': ' || NVL(h.valor_anterior, '—') || ' → ' || NVL(h.valor_novo, '—')) descricao, u.nome usuario_nome,
-              TO_CHAR(h.data_alteracao, ${FORMATO_DATA}) data_alteracao
-         FROM historico_alteracoes h JOIN usuarios u ON u.id_usuario = h.id_usuario
-        WHERE h.id_demanda = :id ORDER BY h.data_alteracao DESC`,
-      { id: dados.id }
+    conn = await getConn();
+
+    const demanda = await buscarDemanda(conn, id);
+    if (!demanda) {
+      return res.status(404).json({ mensagem: "Demanda não encontrada." });
+    }
+    if (!(await temAcesso(conn, usuario, demanda.projetoId))) {
+      return res.status(403).json({ mensagem: "Você não tem acesso a esta demanda." });
+    }
+
+    // EXCEÇÃO (SQL fora das aulas): TO_CHAR transforma a data em texto; o 'Z' indica horário UTC
+    const result = await conn.execute(
+      `SELECT h.id_historico AS "id",
+              h.campo AS "campo",
+              h.valor_anterior AS "valorAnterior",
+              h.valor_novo AS "valorNovo",
+              h.descricao AS "descricao",
+              u.nome AS "usuarioNome",
+              TO_CHAR(h.data_alteracao, 'YYYY-MM-DD"T"HH24:MI:SS') || 'Z' AS "dataAlteracao"
+         FROM historico_alteracoes h
+         JOIN usuarios u ON u.id_usuario = h.id_usuario
+        WHERE h.id_demanda = :id
+        ORDER BY h.data_alteracao DESC`,
+      { id }
     );
-    return res.json({ historico: (resultado.rows || []).map((linha: any) => ({
-      id: linha.ID_HISTORICO, campo: linha.CAMPO, valorAnterior: linha.VALOR_ANTERIOR, valorNovo: linha.VALOR_NOVO, descricao: linha.DESCRICAO, usuarioNome: linha.USUARIO_NOME, dataAlteracao: linha.DATA_ALTERACAO + "Z"
-    })) });
+
+    return res.status(200).json({ historico: result.rows ?? [] });
+
   } catch (erro) {
-    return responderErro(res, 500, "Não foi possível listar o histórico.");
+    console.error(erro);
+    return res.status(500).json({ mensagem: "Erro ao listar o histórico!" });
   } finally {
-    await dados.conn.close();
+    if (conn) await conn.close();
   }
 }
 
-// O formulário de edição recebe só integrantes do projeto.
+// ---------------------------------------------------------------------------
+// GET /api/demandas/:id/responsaveis
+// Quem pode ser responsável: só os usuários vinculados ao projeto da demanda.
+// ---------------------------------------------------------------------------
 export async function listarResponsaveis(req: Request, res: Response) {
-  const dados = await contexto(req, res);
-  if (dados.erro) return responderErro(res, dados.erro[0], dados.erro[1]);
-  if (dados.usuario.perfil === "Membro da Equipe") {
-    await dados.conn.close();
-    return responderErro(res, 403, "Você não pode alterar o responsável.");
+  const id = Number(req.params.id);
+  const usuario: User = res.locals.usuario;
+
+  if (usuario.perfil === MEMBER) {
+    return res.status(403).json({ mensagem: "Você não pode alterar o responsável." });
   }
+  if (!id || id <= 0) {
+    return res.status(400).json({ mensagem: "Id da demanda inválido." });
+  }
+
+  let conn;
   try {
-    const resultado = await dados.conn.execute<any>(
-      `SELECT u.id_usuario, u.nome, u.perfil
-         FROM usuarios u JOIN projeto_usuarios pu ON pu.id_usuario = u.id_usuario
-        WHERE pu.id_projeto = :projeto ORDER BY u.nome`,
-      { projeto: dados.demanda.ID_PROJETO }
+    conn = await getConn();
+
+    const demanda = await buscarDemanda(conn, id);
+    if (!demanda) {
+      return res.status(404).json({ mensagem: "Demanda não encontrada." });
+    }
+    if (!(await temAcesso(conn, usuario, demanda.projetoId))) {
+      return res.status(403).json({ mensagem: "Você não tem acesso a esta demanda." });
+    }
+
+    const result = await conn.execute(
+      `SELECT u.id_usuario AS "id", u.nome AS "nome", u.perfil AS "perfil"
+         FROM usuarios u
+         JOIN projeto_usuarios pu ON pu.id_usuario = u.id_usuario
+        WHERE pu.id_projeto = :projeto
+        ORDER BY u.nome`,
+      { projeto: demanda.projetoId }
     );
-    return res.json({ responsaveis: (resultado.rows || []).map((linha: any) => ({
-      id: linha.ID_USUARIO, nome: linha.NOME, perfil: linha.PERFIL
-    })) });
+
+    return res.status(200).json({ responsaveis: result.rows ?? [] });
+
   } catch (erro) {
-    return responderErro(res, 500, "Não foi possível listar os responsáveis.");
+    console.error(erro);
+    return res.status(500).json({ mensagem: "Erro ao listar os responsáveis!" });
   } finally {
-    await dados.conn.close();
+    if (conn) await conn.close();
   }
 }
 
-// O serviço compartilhado acrescenta validação de feriados e histórico por campo.
+// ---------------------------------------------------------------------------
+// PUT /api/demandas/:id → edita os dados (e o status, se vier)
+// PATCH /api/demandas/:id/status → muda só o status
+// As duas rotas usam salvarAlteracoes, que segue o PUT /alunos/:ra da Aula 10.
+// ---------------------------------------------------------------------------
 export async function atualizarDemanda(req: Request, res: Response) {
-  const usuario = usuarioAtual(res);
-  if (!usuario) return responderErro(res,401,"Usuário não autenticado.");
-  const demanda = await updateDemand({...usuario,email:""},req.params.id,req.body);
-  return res.json({...demanda, mensagem:"Demanda atualizada com sucesso.",demanda});
+  return salvarAlteracoes(req, res, req.body ?? {});
 }
 
-// Envia só o novo status ao serviço que valida as transições.
 export async function atualizarStatus(req: Request, res: Response) {
-  const usuario = usuarioAtual(res);
-  if (!usuario) return responderErro(res,401,"Usuário não autenticado.");
-  const demanda = await updateDemand({...usuario,email:""},req.params.id,{status:req.body?.status});
-  return res.json({...demanda,mensagem:demanda.status === "Cancelada" ? "Demanda cancelada." : "Status atualizado com sucesso.",demanda});
+  const { status } = req.body ?? {};
+  return salvarAlteracoes(req, res, { status });
+}
+
+async function salvarAlteracoes(req: Request, res: Response, dados: any) {
+  const id = Number(req.params.id);
+  const usuario: User = res.locals.usuario;
+
+  if (!id || id <= 0) {
+    return res.status(400).json({ mensagem: "Id da demanda inválido." });
+  }
+
+  let conn;
+  try {
+    conn = await getConn();
+
+    // 1. A demanda existe e o usuário tem acesso?
+    const atual = await buscarDemanda(conn, id);
+    if (!atual) {
+      return res.status(404).json({ mensagem: "Demanda não encontrada." });
+    }
+    if (!(await temAcesso(conn, usuario, atual.projetoId))) {
+      return res.status(403).json({ mensagem: "Você não tem acesso a esta demanda." });
+    }
+    if (atual.status === "Concluída" || atual.status === "Cancelada") {
+      return res.status(403).json({ mensagem: "Demanda encerrada não pode ser alterada." });
+    }
+
+    // 2. Começa com os valores atuais e troca só o que veio no corpo da requisição
+    let titulo = atual.titulo;
+    let descricao = atual.descricao;
+    let tipo = atual.tipo;
+    let prioridade = atual.prioridade;
+    let status = atual.status;
+    let responsavelId = atual.responsavelId;
+    let prazo = atual.prazoFinalizacao;
+
+    if (dados.titulo !== undefined) titulo = String(dados.titulo).trim();
+    if (dados.descricao !== undefined) descricao = String(dados.descricao).trim();
+    if (dados.tipo !== undefined) tipo = dados.tipo;
+    if (dados.prioridade !== undefined) prioridade = dados.prioridade;
+    if (dados.status !== undefined) status = dados.status;
+    if (dados.prazoFinalizacao !== undefined) prazo = dados.prazoFinalizacao || null;
+    if (dados.responsavelId !== undefined) {
+      if (dados.responsavelId === null || dados.responsavelId === "") {
+        responsavelId = null;
+      } else {
+        responsavelId = Number(dados.responsavelId);
+      }
+    }
+
+    // 3. Validações dos valores
+    if (dados.projetoId !== undefined && Number(dados.projetoId) !== atual.projetoId) {
+      return res.status(400).json({ mensagem: "O projeto não pode ser alterado após a criação." });
+    }
+    if (titulo.length < 3 || titulo.length > 150) {
+      return res.status(400).json({ mensagem: "O título deve ter entre 3 e 150 caracteres." });
+    }
+    if (descricao.length < 10 || descricao.length > 2000) {
+      return res.status(400).json({ mensagem: "A descrição deve ter entre 10 e 2000 caracteres." });
+    }
+    if (!types.includes(tipo)) {
+      return res.status(400).json({ mensagem: "Tipo inválido." });
+    }
+    if (!priorities.includes(prioridade)) {
+      return res.status(400).json({ mensagem: "Prioridade inválida." });
+    }
+    if (!statuses.includes(status)) {
+      return res.status(400).json({ mensagem: "Status inválido." });
+    }
+    if (responsavelId !== null && (!responsavelId || responsavelId <= 0)) {
+      return res.status(400).json({ mensagem: "Responsável inválido." });
+    }
+
+    // 4. O que mudou?
+    const mudouTitulo = titulo !== atual.titulo;
+    const mudouDescricao = descricao !== atual.descricao;
+    const mudouTipo = tipo !== atual.tipo;
+    const mudouPrioridade = prioridade !== atual.prioridade;
+    const mudouResponsavel = responsavelId !== atual.responsavelId;
+    const mudouPrazo = prazo !== atual.prazoFinalizacao;
+    const mudouStatus = status !== atual.status;
+    const mudouDados = mudouTitulo || mudouDescricao || mudouTipo || mudouPrioridade || mudouResponsavel || mudouPrazo;
+
+    if (!mudouDados && !mudouStatus) {
+      return res.status(400).json({ mensagem: "Nenhuma alteração foi informada." });
+    }
+
+    // 5. Permissões (escopo: Membro da Equipe só muda o status das demandas atribuídas a ele)
+    if (mudouDados && usuario.perfil === MEMBER) {
+      return res.status(403).json({ mensagem: "Membros podem alterar apenas o status das demandas atribuídas a eles." });
+    }
+    if (mudouStatus && !transitions(atual.status, usuario, atual.responsavelId).includes(status)) {
+      return res.status(403).json({ mensagem: "Transição de status não permitida para seu perfil." });
+    }
+
+    // 6. Regras que consultam o banco ou a API de feriados (lançam erro com status se falharem)
+    if (mudouResponsavel) {
+      await checkResponsible(conn, responsavelId, atual.projetoId);
+    }
+    if (mudouPrazo) {
+      await checkDeadline(prazo);
+    }
+
+    // 7. Histórico: uma linha para cada campo alterado (ainda sem confirmar)
+    if (mudouTitulo) await audit(conn, id, usuario, "título", atual.titulo, titulo);
+    if (mudouDescricao) await audit(conn, id, usuario, "descrição", atual.descricao, descricao);
+    if (mudouTipo) await audit(conn, id, usuario, "tipo", atual.tipo, tipo);
+    if (mudouPrioridade) await audit(conn, id, usuario, "prioridade", atual.prioridade, prioridade);
+    if (mudouResponsavel) {
+      const nomeNovo = await buscarNomeUsuario(conn, responsavelId);
+      await audit(conn, id, usuario, "responsável", atual.responsavelNome, nomeNovo);
+    }
+    if (mudouPrazo) await audit(conn, id, usuario, "prazo", atual.prazoFinalizacao, prazo);
+    if (mudouStatus) await audit(conn, id, usuario, "status", atual.status, status);
+
+    // 8. UPDATE com autoCommit: true. O commit confirma o UPDATE e também os INSERTs do
+    //    histórico feitos acima nesta mesma conexão. Se algo falhar antes, nada é confirmado:
+    //    a conexão é fechada no finally sem commit e o Oracle desfaz as alterações.
+    await conn.execute(
+      `UPDATE demandas
+          SET titulo = :titulo,
+              descricao = :descricao,
+              tipo_demanda = :tipo,
+              prioridade = :prioridade,
+              id_responsavel = :responsavel,
+              status = :status,
+              prazo_finalizacao = TO_DATE(:prazo, 'YYYY-MM-DD'),
+              data_atualizacao = CURRENT_TIMESTAMP
+        WHERE id_demanda = :id`,
+      {
+        titulo,
+        descricao,
+        tipo,
+        prioridade,
+        responsavel: responsavelId,
+        status: statusParaBanco(status),
+        prazo,
+        id
+      },
+      { autoCommit: true }
+    );
+
+    // 9. Busca a demanda atualizada para devolver à tela
+    const atualizada = await buscarDemanda(conn, id);
+    if (!atualizada) {
+      return res.status(404).json({ mensagem: "Demanda não encontrada." });
+    }
+    const resposta = montarResposta(atualizada, usuario);
+
+    let mensagem = "Demanda atualizada com sucesso.";
+    if (dados.titulo === undefined && mudouStatus) {
+      mensagem = "Status atualizado com sucesso.";
+    }
+    if (status === "Cancelada") {
+      mensagem = "Demanda cancelada.";
+    }
+
+    return res.status(200).json({ ...resposta, mensagem, demanda: resposta });
+
+  } catch (erro: any) {
+    // Erros das conferências (responsável, prazo, feriado) já trazem o status HTTP e a mensagem
+    if (erro.status) {
+      return res.status(erro.status).json({ mensagem: erro.message });
+    }
+    console.error(erro);
+    return res.status(500).json({ mensagem: "Erro ao atualizar a demanda!" });
+  } finally {
+    if (conn) await conn.close();
+  }
 }
