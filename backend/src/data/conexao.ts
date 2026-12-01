@@ -1,25 +1,58 @@
-/* Autor original: João Pedro Silveira de Souza
- * Configuração central do pool Oracle, sem registrar credenciais.
+/*
+ * Autor: João Pedro Silveira de Souza
+ * Componente: Projeto Integrador II - PUC-Campinas
+ * Descrição: Conexão com o Oracle (mesmo modelo do db.ts da Aula 10).
+ *            initPool() cria o pool, getConn() entrega uma conexão para a rota
+ *            e closePool() fecha o pool quando o servidor é encerrado.
  */
-import oracledb from 'oracledb';
-import dotenv from 'dotenv';
-import path from 'node:path';
-// Carrega a configuração a partir de backend/.env, inclusive ao rodar o JS compilado.
-dotenv.config({path: path.resolve(__dirname, '../../.env'), quiet: true});
+
+import oracledb from "oracledb";
+import "dotenv/config";
+
+// Credenciais lidas do arquivo .env (assim a senha não fica escrita no código)
+const {
+  ORACLE_HOST,
+  ORACLE_PORT,
+  ORACLE_SERVICE,
+  ORACLE_USER,
+  ORACLE_PASSWORD
+} = process.env;
+
+// Endereço do banco no formato HOST:PORTA/SERVIÇO
+const connectString = `${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE}`;
+
+// Os SELECTs devolvem cada linha como objeto: { NOME: "João", ... }
 oracledb.outFormat = oracledb.OUT_FORMAT_OBJECT;
+
+// Cria o pool de conexões. O servidor só começa a atender depois disso.
 export async function initPool() {
-  const keys = ['ORACLE_HOST','ORACLE_PORT','ORACLE_SERVICE','ORACLE_USER','ORACLE_PASSWORD'];
-  const missing = keys.filter(k => !process.env[k]);
-  if (missing.length) throw new Error(`Configure backend/.env: ${missing.join(', ')}`);
-  // Host, porta e serviço compõem o endereço do Oracle usado pelo pool.
-  await oracledb.createPool({user: process.env.ORACLE_USER, password: process.env.ORACLE_PASSWORD,
-    connectString: `${process.env.ORACLE_HOST}:${process.env.ORACLE_PORT}/${process.env.ORACLE_SERVICE}?connect_timeout=10&transport_connect_timeout=5&retry_count=0`,
-    poolMin: 1, poolMax: 5, poolIncrement: 1, queueTimeout: 10000});
+  await oracledb.createPool({
+    user: ORACLE_USER,
+    password: ORACLE_PASSWORD,
+    connectString,
+    poolMin: 1,       // mínimo de conexões mantidas abertas
+    poolMax: 10,      // máximo de conexões ao mesmo tempo
+    poolIncrement: 1  // cria uma conexão por vez quando precisar de mais
+  });
 }
+
+// Pega uma conexão do pool. A rota devolve com conn.close() no finally.
 export async function getConn() {
-  const c = await oracledb.getPool().getConnection();
-  // TIMESTAMP sem fuso é armazenado em UTC e enviado com Z à interface.
-  try { await c.execute("ALTER SESSION SET TIME_ZONE = '+00:00'"); return c; }
-  catch(error) { await c.close(); throw error; }
+  const conn = await oracledb.getPool().getConnection();
+
+  // EXCEÇÃO (não está nas aulas): as datas do sistema são gravadas em UTC (horário universal)
+  // e a tela converte para o horário de Brasília. Sem esta linha, cada computador gravaria
+  // no seu próprio fuso e as datas ficariam erradas em todas as telas do grupo.
+  await conn.execute("ALTER SESSION SET TIME_ZONE = '+00:00'");
+
+  return conn;
 }
-export const closePool = () => oracledb.getPool().close(5);
+
+// Fecha o pool ao encerrar o servidor. O 10 é o tempo (em segundos) para terminar o que está em uso.
+export async function closePool() {
+  try {
+    await oracledb.getPool().close(10);
+  } catch {
+    /* o pool pode não existir, ignore */
+  }
+}
