@@ -7,7 +7,6 @@
 <!doctype html>
 <html lang="pt-br">
   <head>
-    <script src="../js/api.js" defer></script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
@@ -15,8 +14,13 @@
 
     <link rel="stylesheet" href="../css/global.css" />
     <link rel="stylesheet" href="../css/detalhes-demanda.css" />
-    <script src="../js/detalhes-demanda.js" defer></script>
-      <link rel="stylesheet" href="../css/integracao.css">
+    <link rel="stylesheet" href="../css/integracao.css" />
+
+    <!-- Ordem dos scripts (como na Aula 11): primeiro as funções da API, depois o script da página.
+         api.js (do grupo) confere a sessão, mostra o usuário no menu e cuida do botão Sair. -->
+    <script defer src="../js/api.js"></script>
+    <script defer src="../js/detalhes-api.js"></script>
+    <script defer src="../js/detalhes-demanda.js"></script>
   </head>
 
   <body>
@@ -35,11 +39,11 @@
     <main class="container">
 
       <!-- Mensagens da tela inteira: erros ao carregar (401, 403, 404...) e avisos de sucesso -->
-      <div id="erroGeral" class="oculto"></div>
-      <div id="mensagemSucesso" class="oculto"></div>
+      <div id="erroGeral" hidden></div>
+      <div id="mensagemSucesso" hidden></div>
 
       <!-- Todo o conteúdo fica escondido até a demanda ser carregada da API -->
-      <div id="conteudoDemanda" class="oculto">
+      <div id="conteudoDemanda" hidden>
 
         <div class="identificacao-demanda">
 
@@ -110,7 +114,7 @@
 
         <!-- Mudança de status: só mostra as opções que o perfil do usuário pode usar (vêm da API) -->
         <!-- A API informa as transições disponíveis para a sessão atual. -->
-        <div id="secaoStatus" class="secao-status oculto">
+        <div id="secaoStatus" class="secao-status" hidden>
 
           <label for="novoStatus" class="rotulo-edicao">Alterar status:</label>
 
@@ -120,13 +124,13 @@
             Atualizar status
           </button>
 
-          <div id="erroStatus" class="oculto"></div>
+          <div id="erroStatus" hidden></div>
 
         </div>
 
         <div class="secao-botao">
 
-          <a class="botao-editar-demanda oculto" id="editarDemanda">
+          <a class="botao-editar-demanda" id="editarDemanda" hidden>
             Editar demanda
           </a>
 
@@ -153,7 +157,7 @@
                 <p id="contador">0/300</p>
               </div>
 
-              <div id="erroComentario" class="oculto"></div>
+              <div id="erroComentario" hidden></div>
 
               <div class="secao-botao-comentarios">
 
