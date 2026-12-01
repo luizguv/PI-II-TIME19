@@ -108,6 +108,8 @@ function statusParaBanco(status: string) {
 
 // ---------------------------------------------------------------------------
 // GET /api/demandas/:id
+// Devolve a demanda com as permissões do usuário logado (podeEditar e transições).
+// Responde 400 (id inválido), 404 (não existe) ou 403 (usuário sem vínculo com o projeto).
 // ---------------------------------------------------------------------------
 export async function getDemandaPorId(req: Request, res: Response) {
   const id = Number(req.params.id);
@@ -141,6 +143,7 @@ export async function getDemandaPorId(req: Request, res: Response) {
 
 // ---------------------------------------------------------------------------
 // GET /api/demandas/:id/comentarios (mais recentes primeiro)
+// Confere acesso à demanda e devolve { comentarios: [...] } com o nome de quem escreveu.
 // ---------------------------------------------------------------------------
 export async function listarComentarios(req: Request, res: Response) {
   const id = Number(req.params.id);
@@ -188,6 +191,7 @@ export async function listarComentarios(req: Request, res: Response) {
 
 // ---------------------------------------------------------------------------
 // POST /api/demandas/:id/comentarios
+// Valida o texto (1 a 300 caracteres), confere acesso e grava com autoCommit.
 // O autor é sempre o usuário logado (nunca um id enviado pela tela).
 // ---------------------------------------------------------------------------
 export async function criarComentario(req: Request, res: Response) {
@@ -233,6 +237,7 @@ export async function criarComentario(req: Request, res: Response) {
 
 // ---------------------------------------------------------------------------
 // GET /api/demandas/:id/historico (mais recentes primeiro)
+// Confere acesso e devolve { historico: [...] } com a frase de cada alteração.
 // ---------------------------------------------------------------------------
 export async function listarHistorico(req: Request, res: Response) {
   const id = Number(req.params.id);
@@ -283,6 +288,7 @@ export async function listarHistorico(req: Request, res: Response) {
 // ---------------------------------------------------------------------------
 // GET /api/demandas/:id/responsaveis
 // Quem pode ser responsável: só os usuários vinculados ao projeto da demanda.
+// Membro da Equipe recebe 403, porque não pode trocar o responsável.
 // ---------------------------------------------------------------------------
 export async function listarResponsaveis(req: Request, res: Response) {
   const id = Number(req.params.id);
@@ -331,15 +337,21 @@ export async function listarResponsaveis(req: Request, res: Response) {
 // PATCH /api/demandas/:id/status → muda só o status
 // As duas rotas usam salvarAlteracoes, que segue o PUT /alunos/:ra da Aula 10.
 // ---------------------------------------------------------------------------
+// PUT /api/demandas/:id: repassa tudo o que veio no corpo (título, descrição, tipo,
+// prioridade, responsável, prazo e status) para salvarAlteracoes.
 export async function atualizarDemanda(req: Request, res: Response) {
   return salvarAlteracoes(req, res, req.body ?? {});
 }
 
+// PATCH /api/demandas/:id/status: repassa só o status; os outros campos ficam como estão.
 export async function atualizarStatus(req: Request, res: Response) {
   const { status } = req.body ?? {};
   return salvarAlteracoes(req, res, { status });
 }
 
+// Faz a alteração de verdade, em 9 passos: confere acesso, monta os novos valores,
+// valida, confere permissões, consulta responsável e feriado, grava o histórico,
+// faz o UPDATE (confirmando tudo junto) e devolve a demanda atualizada.
 async function salvarAlteracoes(req: Request, res: Response, dados: any) {
   const id = Number(req.params.id);
   const usuario: User = res.locals.usuario;

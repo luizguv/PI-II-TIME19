@@ -19,6 +19,8 @@ import { ADMIN, LEADER, MEMBER } from "./rules";
 // ---------------------------------------------------------------------------
 // 1. Tabelas e triggers
 // ---------------------------------------------------------------------------
+// Lê o BD-PI2.sql e executa um comando de cada vez.
+// Tabela que já existe é ignorada; trigger é recriado (CREATE OR REPLACE).
 async function criarTabelas(conn: Connection) {
   // EXCEÇÃO (não está nas aulas): leitura de arquivo com fs.readFileSync.
   const arquivo = path.resolve(__dirname, "../database/BD-PI2.sql");
@@ -122,8 +124,6 @@ async function criarDemandaExemplo(conn: Connection, titulo: string, tipo: strin
     return;
   }
 
-  // EXCEÇÃO (SQL fora das aulas): TRUNC(CURRENT_DATE) + 5 = daqui a 5 dias, para o dashboard
-  // ter demandas "próximas do prazo".
   await conn.execute(
     `INSERT INTO demandas (titulo, descricao, tipo_demanda, prioridade, status, id_projeto, id_responsavel, prazo_finalizacao)
      VALUES (:titulo, :descricao, :tipo, :prioridade, :status, :projeto, :responsavel, TRUNC(CURRENT_DATE) + 5)`,
@@ -160,6 +160,8 @@ async function criarDemandaExemplo(conn: Connection, titulo: string, tipo: strin
   );
 }
 
+// Cria as contas, os projetos, os vínculos e as demandas de demonstração.
+// Cada função auxiliar confere antes se o registro já existe, então pode rodar várias vezes.
 async function inserirDadosIniciais(conn: Connection) {
   // Contas de demonstração (uma de cada perfil)
   const admin = await buscarOuCriarUsuario(conn, "Administrador demonstração", "admin@pi2.local", ADMIN);
@@ -187,6 +189,8 @@ async function inserirDadosIniciais(conn: Connection) {
 // ---------------------------------------------------------------------------
 // Execução
 // ---------------------------------------------------------------------------
+// Função principal do script: abre o pool, cria as tabelas, insere os dados
+// e sempre fecha a conexão e o pool no final (finally).
 async function prepararBanco() {
   let conn;
   try {

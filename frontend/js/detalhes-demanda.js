@@ -16,6 +16,8 @@
 // Id da demanda que veio na URL (ex: detalhes-demanda.html?id=5)
 let idDemanda = null;
 
+// Roda quando a página termina de carregar: liga os botões, busca a demanda
+// e, se deu certo, carrega os comentários e o histórico.
 async function iniciarTela() {
   const parametros = new URLSearchParams(window.location.search);
   idDemanda = parametros.get("id");
@@ -47,6 +49,8 @@ async function iniciarTela() {
 // Mostrar os dados
 // ---------------------------------------------------------------------------
 
+// Preenche a tela com os dados da demanda, mostra ou esconde o botão Editar
+// e monta o select só com os status que o usuário pode escolher.
 function mostrarDemanda(demanda) {
   document.getElementById("tituloDemanda").textContent = `Demanda #${demanda.id} - ${demanda.titulo}`;
   document.getElementById("valorClassificacao").textContent = demanda.tipo;
@@ -81,6 +85,7 @@ function mostrarDemanda(demanda) {
   esconderErro("erroStatus");
 }
 
+// Busca os comentários na API e monta a lista (o texto passa por escaparHtml)
 async function carregarComentarios() {
   const lista = document.getElementById("listaComentarios");
 
@@ -109,6 +114,7 @@ async function carregarComentarios() {
   }
 }
 
+// Busca o histórico na API e mostra uma linha por alteração: "data - frase"
 async function carregarHistorico() {
   const lista = document.getElementById("listaHistorico");
 
@@ -130,11 +136,14 @@ async function carregarHistorico() {
 // Ações do usuário
 // ---------------------------------------------------------------------------
 
+// Atualiza o contador "0/300" enquanto o usuário digita o comentário
 function atualizarContador() {
   const tamanho = document.getElementById("comentario").value.length;
   document.getElementById("contador").textContent = `${tamanho}/300`;
 }
 
+// Envio do formulário de comentário: valida (1 a 300 caracteres), envia
+// e recarrega a lista. O botão fica desativado até a resposta chegar.
 async function enviarComentario(evento) {
   evento.preventDefault();
   esconderErro("erroComentario");
@@ -165,6 +174,8 @@ async function enviarComentario(evento) {
   }
 }
 
+// Botão "Atualizar status": envia o status escolhido, atualiza a tela e o histórico.
+// Para cancelar, pede confirmação antes.
 async function alterarStatus() {
   esconderErro("erroStatus");
 
@@ -201,12 +212,14 @@ async function alterarStatus() {
 // Mensagens e datas
 // ---------------------------------------------------------------------------
 
+// Mostra uma mensagem de erro no elemento indicado (ex.: "erroComentario")
 function exibirErro(idElemento, mensagem) {
   const elemento = document.getElementById(idElemento);
   elemento.textContent = mensagem;
   elemento.hidden = false;
 }
 
+// Apaga e esconde a mensagem de erro do elemento indicado
 function esconderErro(idElemento) {
   const elemento = document.getElementById(idElemento);
   elemento.textContent = "";

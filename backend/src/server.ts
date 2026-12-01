@@ -13,6 +13,8 @@ import { app } from "./app";
 
 const PORT = Number(process.env.PORT ?? 3000);
 
+// Cria o pool do Oracle e, só depois, abre a porta HTTP.
+// Se o banco não responder (VPN, .env), mostra o erro e encerra.
 async function iniciarServidor() {
   try {
     // Prepara o pool de conexões com o Oracle.
@@ -34,6 +36,7 @@ async function iniciarServidor() {
   }
 }
 
+// Chamada no Ctrl+C ou no encerramento pelo sistema: fecha o pool e termina o processo.
 async function encerrarServidor() {
   try {
     await closePool();
