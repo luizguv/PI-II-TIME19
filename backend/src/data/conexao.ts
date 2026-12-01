@@ -40,9 +40,6 @@ export async function initPool() {
 export async function getConn() {
   const conn = await oracledb.getPool().getConnection();
 
-  // EXCEÇÃO (não está nas aulas): as datas do sistema são gravadas em UTC (horário universal)
-  // e a tela converte para o horário de Brasília. Sem esta linha, cada computador gravaria
-  // no seu próprio fuso e as datas ficariam erradas em todas as telas do grupo.
   await conn.execute("ALTER SESSION SET TIME_ZONE = '+00:00'");
 
   return conn;

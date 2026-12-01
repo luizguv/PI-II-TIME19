@@ -36,14 +36,17 @@ async function tratarRespostaApi(resposta) {
   return dados;
 }
 
+// GET /api/demandas/:id → devolve a demanda com as permissões do usuário logado
 async function buscarDemandaApi(id) {
   return await requisicaoApi(`/demandas/${id}`);
 }
 
+// GET /api/demandas/:id/comentarios → devolve { comentarios: [...] }, mais recentes primeiro
 async function listarComentariosApi(id) {
   return await requisicaoApi(`/demandas/${id}/comentarios`);
 }
 
+// POST /api/demandas/:id/comentarios → grava o comentário; o autor é o usuário logado
 async function cadastrarComentarioApi(id, texto) {
   return await requisicaoApi(`/demandas/${id}/comentarios`, {
     method: "POST",
@@ -54,10 +57,12 @@ async function cadastrarComentarioApi(id, texto) {
   });
 }
 
+// GET /api/demandas/:id/historico → devolve { historico: [...] }, mais recentes primeiro
 async function listarHistoricoApi(id) {
   return await requisicaoApi(`/demandas/${id}/historico`);
 }
 
+// PATCH /api/demandas/:id/status → muda só o status; devolve { mensagem, demanda }
 async function alterarStatusApi(id, status) {
   return await requisicaoApi(`/demandas/${id}/status`, {
     method: "PATCH",

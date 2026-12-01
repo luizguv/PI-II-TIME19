@@ -4,6 +4,7 @@
   Descrição: CSS da tela de Detalhes de Demanda
 */
 
+/* Cabeçalho: nome do sistema e menu de navegação */
 header {
   background-color: #0b132b;
 }
@@ -43,11 +44,13 @@ header {
   color: #5bc0be;
 }
 
+/* Área principal da página */
 main {
   padding-top: 32px;
   padding-bottom: 40px;
 }
 
+/* Título da demanda e as etiquetas de tipo, prioridade e status */
 .identificacao-demanda {
   margin-top: 10px;
   margin-bottom: 24px;
@@ -79,6 +82,7 @@ main {
   font-size: 15px;
 }
 
+/* Cor de cada etiqueta (tipo, prioridade e status) */
 .tipo {
   background-color: #e2e8f0;
   border-radius: var(--radius-lg);
@@ -103,6 +107,7 @@ main {
   box-shadow: var(--shadow-sm);
 }
 
+/* Caixa com a descrição da demanda */
 .secao-descricao {
   margin-bottom: 20px;
   box-shadow: var(--shadow-md);
@@ -136,6 +141,7 @@ main {
   line-height: 1.6;
 }
 
+/* Dados da demanda: projeto, responsável, criação, prazo e última atualização */
 .secao-projeto {
   margin-bottom: 20px;
   box-shadow: var(--shadow-md);
@@ -176,6 +182,7 @@ main {
   font-size: 15px;
 }
 
+/* Botão "Editar demanda" (leva para edicao-demanda.html) */
 .secao-botao {
   display: flex;
 
@@ -214,99 +221,7 @@ main {
   color: #ffffff;
 }
 
-#secao-formulario-edicao-demanda {
-  border: 1px solid #e2e8f0;
-  border-radius: var(--radius-md);
-
-  padding: 20px;
-  margin-top: 5px;
-  margin-bottom: 20px;
-
-  background-color: #ffffff;
-  box-shadow: var(--shadow-md);
-}
-
-#formEditarDemanda {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.escolha-prioridade {
-  color: #0b132b;
-  font-weight: bold;
-}
-
-.escolha-status {
-  color: #0b132b;
-  font-weight: bold;
-}
-
-.escolha-classificacao {
-  color: #0b132b;
-  font-weight: bold;
-}
-
-.escolha-prazo {
-  color: #0b132b;
-  font-weight: bold;
-}
-
-#formEditarDemanda select,
-#formEditarDemanda input {
-  padding: 8px;
-
-  border: 1px solid #e2e8f0;
-  border-radius: var(--radius-md);
-
-  font-size: 14px;
-}
-
-.botoes-edicao {
-  display: flex;
-  justify-content: flex-end;
-
-  gap: 10px;
-
-  margin-top: 15px;
-}
-
-.botoes-edicao button {
-  padding: 10px 15px;
-
-  border: 1px solid var(--dusk-blue);
-  border-radius: var(--radius-md);
-
-  background-color: var(--dusk-blue);
-
-  color: white;
-
-  font-size: 14px;
-  font-weight: bold;
-
-  cursor: pointer;
-}
-
-.botoes-edicao button:hover {
-  background-color: #5bc0be;
-  border-color: #5bc0be;
-
-  color: #0b132b;
-}
-
-#erroEdicao {
-  padding: 8px;
-
-  background-color: #b422188e;
-
-  border: 2px solid #b42318;
-  border-radius: var(--radius-md);
-
-  color: black;
-
-  font-size: 14px;
-}
-
+/* Comentários: formulário de envio */
 .secao-comentarios {
   margin-bottom: 20px;
   box-shadow: var(--shadow-md);
@@ -354,6 +269,7 @@ main {
   box-shadow: var(--shadow-md);
 }
 
+/* Contador de caracteres do comentário (ex.: 12/300) */
 #contador {
   font-size: 14px;
   opacity: 0.8;
@@ -364,6 +280,7 @@ main {
   display: none !important;
 }
 
+/* Mensagem de erro do formulário de comentário */
 #erroComentario {
   height: 30px;
   width: 550px;
@@ -377,6 +294,7 @@ main {
   color: black;
 }
 
+/* Botão "Enviar Comentário" */
 .secao-botao-comentarios {
   display: flex;
 
@@ -405,6 +323,7 @@ main {
   color: #0b132b;
 }
 
+/* Histórico de alterações da demanda */
 .secao-historico {
   margin-bottom: 30px;
   box-shadow: var(--shadow-md);
@@ -438,6 +357,7 @@ main {
   margin-bottom: 8px;
 }
 
+/* Mensagens da página: erro ao carregar (ex.: demanda não encontrada) */
 #erroGeral {
   margin-bottom: 20px;
   padding: 14px 16px;
@@ -453,6 +373,7 @@ main {
   font-weight: bold;
 }
 
+/* Mensagem de sucesso depois de alterar o status */
 #mensagemSucesso {
   margin-bottom: 20px;
   padding: 14px 16px;
@@ -487,6 +408,7 @@ main {
   box-shadow: var(--shadow-md);
 }
 
+/* Select com os status permitidos e botão "Atualizar status" */
 .secao-status select {
   padding: 8px;
 
@@ -519,6 +441,7 @@ main {
   color: #0b132b;
 }
 
+/* Mensagem de erro da mudança de status */
 #erroStatus {
   width: 100%;
 
@@ -534,28 +457,19 @@ main {
   font-size: 14px;
 }
 
+/* Texto "Alterar status:" */
 .rotulo-edicao {
   color: #0b132b;
   font-weight: bold;
 }
 
-#formEditarDemanda textarea {
-  padding: 8px;
-
-  border: 1px solid #e2e8f0;
-  border-radius: var(--radius-md);
-
-  font-family: inherit;
-  font-size: 14px;
-
-  resize: vertical;
-}
-
+/* Botões desativados enquanto a requisição está em andamento */
 button:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
 
+/* Lista de comentários (cada item é montado pelo JavaScript) */
 #listaComentarios {
   margin-top: 10px;
 }
