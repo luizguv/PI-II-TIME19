@@ -112,12 +112,12 @@ function mostrarDemandaNaTela(demanda) {
   valorPrazo.innerText = formatarData(demanda.prazoFinalizacao);
   valorAtualizacao.innerText = formatarDataHora(demanda.dataUltimaAtualizacao);
 
-  // Mostra ou esconde o botão de editar conforme a permissão retornada pela API
+  // O botão leva para a tela de edição, só para quem tem permissão
   if (demanda.permissoes && demanda.permissoes.podeEditar) {
+    editarDemanda.href = "edicao-demanda.html?id=" + demanda.id;
     editarDemanda.classList.remove("oculto");
   } else {
     editarDemanda.classList.add("oculto");
-    campoFormEdicao.classList.add("oculto");
   }
 
   // Preenche o select de mudança de status
@@ -347,134 +347,6 @@ botaoAtualizarStatus.addEventListener("click", async function () {
     mostrarErro(erroStatus, "ERRO! Falha de conexão com o servidor.");
   } finally {
     botaoAtualizarStatus.disabled = false;
-  }
-});
-
-async function carregarResponsaveis() {
-  try {
-    const resposta = await apiFetch(URL_API + "/demandas/" + idDemanda + "/responsaveis", {
-      headers: { }
-    });
-    const dados = await resposta.json();
-
-    campoResponsavel.innerHTML = "";
-
-    const opcaoSemResponsavel = document.createElement("option");
-    opcaoSemResponsavel.value = "";
-    opcaoSemResponsavel.innerText = "Sem responsável";
-    campoResponsavel.appendChild(opcaoSemResponsavel);
-
-    if (resposta.ok && dados.responsaveis) {
-      for (let i = 0; i < dados.responsaveis.length; i++) {
-        const u = dados.responsaveis[i];
-        const opcao = document.createElement("option");
-        opcao.value = String(u.id);
-        opcao.innerText = u.nome + " (" + u.perfil + ")";
-        campoResponsavel.appendChild(opcao);
-      }
-    }
-  } catch (erro) {
-    mostrarErro(erroEdicao, "ERRO! Não foi possível carregar a lista de responsáveis.");
-  }
-}
-
-// Editar abre o formulário com os valores atuais da demanda.
-editarDemanda.addEventListener("click", async function () {
-  limparErro(erroEdicao);
-
-  await carregarResponsaveis();
-
-  campoTitulo.value = demandaAtual.titulo;
-  campoDescricao.value = demandaAtual.descricao;
-  campoClassificacao.value = demandaAtual.tipo;
-  campoPrioridade.value = demandaAtual.prioridade;
-  campoResponsavel.value = demandaAtual.responsavelId ? String(demandaAtual.responsavelId) : "";
-  campoPrazo.value = demandaAtual.prazoFinalizacao || "";
-
-  campoFormEdicao.classList.remove("oculto");
-});
-
-// Fecha o formulário e mantém o status da demanda.
-cancelarEdicao.addEventListener("click", function () {
-  campoFormEdicao.classList.add("oculto");
-  limparErro(erroEdicao);
-});
-
-// Salvar valida os campos e envia a edição por PUT.
-formEdicao.addEventListener("submit", async function (event) {
-  event.preventDefault();
-  limparErro(erroEdicao);
-
-  const titulo = campoTitulo.value.trim();
-  const descricao = campoDescricao.value.trim();
-  const classificacao = campoClassificacao.value;
-  const prioridade = campoPrioridade.value;
-  const responsavel = campoResponsavel.value;
-  const prazo = campoPrazo.value || null;
-
-  if (titulo === "") {
-    mostrarErro(erroEdicao, "ERRO! O título não pode ficar vazio.");
-    return;
-  }
-
-  if (descricao === "") {
-    mostrarErro(erroEdicao, "ERRO! A descrição não pode ficar vazia.");
-    return;
-  }
-
-  if (prazo && prazo !== demandaAtual.prazoFinalizacao && prazo < obterDataDeHoje()) {
-    mostrarErro(erroEdicao, "ERRO! O novo prazo não pode ser anterior à data atual.");
-    return;
-  }
-
-  const responsavelAtual = demandaAtual.responsavelId ? String(demandaAtual.responsavelId) : "";
-
-  if (
-    titulo === demandaAtual.titulo &&
-    descricao === demandaAtual.descricao &&
-    classificacao === demandaAtual.tipo &&
-    prioridade === demandaAtual.prioridade &&
-    responsavel === responsavelAtual &&
-    prazo === demandaAtual.prazoFinalizacao
-  ) {
-    mostrarErro(erroEdicao, "ERRO! Altere pelo menos um campo antes de salvar.");
-    return;
-  }
-
-  salvarEdicao.disabled = true;
-
-  try {
-    const resposta = await apiFetch(URL_API + "/demandas/" + idDemanda, {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        titulo: titulo,
-        descricao: descricao,
-        tipo: classificacao,
-        prioridade: prioridade,
-        responsavelId: responsavel === "" ? null : Number(responsavel),
-        prazoFinalizacao: prazo
-      })
-    });
-
-    const dados = await resposta.json();
-
-    if (!resposta.ok) {
-      mostrarErro(erroEdicao, "ERRO! " + (dados.mensagem || "Erro ao salvar alterações."));
-      return;
-    }
-
-    mostrarDemandaNaTela(dados.demanda);
-    campoFormEdicao.classList.add("oculto");
-    mostrarSucesso(dados.mensagem);
-
-    await carregarHistorico();
-  } catch (erro) {
-    mostrarErro(erroEdicao, "ERRO! Falha ao conectar com o servidor.");
-  } finally {
-    salvarEdicao.disabled = false;
   }
 });
 
